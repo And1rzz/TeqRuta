@@ -1,0 +1,31 @@
+*.iml
+.gradle
+/local.properties
+local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.idea/
+.kotlin/
+.DS_Store
+/build
+app/build/
+/captures
+.externalNativeBuild
+.cxx
+
+# Signing secrets (never commit keystores or passwords)
+keystore.properties
+*.jks
+*.keystore
+
+# Spring Boot backend build outputs & logs
+backend/*/target/
+backend/logs/
+backend/*.log
+*.h2.db
+*.mv.db
+*.trace.db
