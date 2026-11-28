@@ -1,6 +1,5 @@
 package com.example.teqruta.ui.screen
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,236 +9,300 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.teqruta.model.Validadores
+import com.example.teqruta.ui.theme.NaranjaOffline
+import com.example.teqruta.ui.theme.VerdeOk
 import com.example.teqruta.viewmodel.TeqRutaViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TarifasDestinosScreen(
     navController: NavController,
     viewModel: TeqRutaViewModel
 ) {
-    val tarifaVigente by viewModel.tarifaCombustible.collectAsState()
-    val consultandoFuente by viewModel.consultandoFuente.collectAsState()
-    val destinos by viewModel.destinos.collectAsState()
-    val mostrarMensaje by viewModel.mostrarMensaje.collectAsState()
-    val textoMensaje by viewModel.textoMensaje.collectAsState()
+    val tarifaVigente by viewModel.tarifaCombustible.collectAsStateWithLifecycle()
+    val fuenteTarifa by viewModel.fuenteTarifa.collectAsStateWithLifecycle()
+    val consultandoApis by viewModel.consultandoApis.collectAsStateWithLifecycle()
+    val destinos by viewModel.destinos.collectAsStateWithLifecycle()
+    val destinoErrores by viewModel.destinoErrores.collectAsStateWithLifecycle()
+    val indicadores by viewModel.indicadores.collectAsStateWithLifecycle()
+    val backendHost by viewModel.backendHost.collectAsStateWithLifecycle()
+    val estadoMs by viewModel.estadoMicroservicios.collectAsStateWithLifecycle()
 
     var nuevaTarifaTexto by remember(tarifaVigente) { mutableStateOf(tarifaVigente.toString()) }
     var errorTarifa by remember { mutableStateOf<String?>(null) }
+
+    var hostTexto by remember(backendHost) { mutableStateOf(backendHost) }
 
     var nuevoNombreDestino by remember { mutableStateOf("") }
     var nuevaCiudadDestino by remember { mutableStateOf("") }
     var nuevoKmDestino by remember { mutableStateOf("") }
     var nuevoPeajeDestino by remember { mutableStateOf("0") }
-    var errorDestino by remember { mutableStateOf<String?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("Tarifas, APIs y Catastro") }
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Tarifas y Catastro",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            TextButton(onClick = { navController.popBackStack() }) {
-                Text("← Menú")
-            }
-        }
-
-        AnimatedVisibility(visible = mostrarMensaje) {
-            Text(
-                text = textoMensaje,
-                color = Color(0xFF2E7D32),
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        // 1. Fuente Pública de Precios de Combustible y Tarifa Centralizada
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Tarifa Centralizada de Combustible",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text("Valor actual aplicado a los cálculos: $$tarifaVigente por litro")
-
-                Button(
-                    onClick = { viewModel.consultarTarifaFuentePublica() },
-                    enabled = !consultandoFuente,
-                    modifier = Modifier.fillMaxWidth()
+            // 1. Tarifa Centralizada + API Externa mindicador.cl
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (consultandoFuente) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                    } else {
-                        Text("Actualizar desde Fuente Pública (CNE / ENAP Biobío)")
+                    Text(
+                        text = "Tarifa Centralizada y API Externa (mindicador.cl)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Tarifa vigente: ${Validadores.formatearClp(tarifaVigente)} / L",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Fuente: $fuenteTarifa",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "UF: ${Validadores.formatearClp(indicadores.ufValor.toInt())} · USD: ${Validadores.formatearClp(indicadores.dolarValor.toInt())} · UTM: ${Validadores.formatearClp(indicadores.utmValor.toInt())} (${indicadores.fechaConsulta})",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Button(
+                        onClick = { viewModel.consultarIndicadoresExternos(ajustarTarifaSugerida = true) },
+                        enabled = !consultandoApis,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (consultandoApis) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Consultar mindicador.cl e Indexar Tarifa")
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                    OutlinedTextField(
+                        value = nuevaTarifaTexto,
+                        onValueChange = {
+                            nuevaTarifaTexto = it.filter { ch -> ch.isDigit() }
+                            errorTarifa = null
+                        },
+                        label = { Text("Ajuste manual Administrador (\$CLP/Litro)") },
+                        isError = errorTarifa != null,
+                        supportingText = { errorTarifa?.let { Text(it) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            errorTarifa = viewModel.guardarTarifaManual(nuevaTarifaTexto)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Guardar Tarifa Manual (Local + ms-catalogo)")
                     }
                 }
+            }
 
-                OutlinedTextField(
-                    value = nuevaTarifaTexto,
-                    onValueChange = {
-                        nuevaTarifaTexto = it.filter { ch -> ch.isDigit() }
-                        errorTarifa = null
-                    },
-                    label = { Text("Ajuste manual Administrador ($/Litro)") },
-                    isError = errorTarifa != null,
-                    supportingText = {
-                        errorTarifa?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        val ok = viewModel.guardarTarifaManual(nuevaTarifaTexto)
-                        if (!ok) {
-                            errorTarifa = "Ingrese una tarifa válida entre $500 y $3000"
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
+            // 2. Conexión con Microservicios Spring Boot
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Guardar Tarifa Manual")
+                    Text(
+                        text = "Servidor de Microservicios Spring Boot",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Estado actual: ${estadoMs.activosCount}/3 activos en ${estadoMs.hostActual} (puertos 8081, 8082, 8083)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (estadoMs.todosActivos) VerdeOk else NaranjaOffline,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        value = hostTexto,
+                        onValueChange = { hostTexto = it },
+                        label = { Text("IP/Host (10.0.2.2 en emulador o IP LAN)") },
+                        leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = { viewModel.actualizarBackendHost(hostTexto) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Guardar IP y Probar Conexión")
+                    }
                 }
             }
-        }
 
-        // 2. Agregar Nuevo Cliente / Clínica al Catastro
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Agregar Cliente / Clínica al Catastro",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                OutlinedTextField(
-                    value = nuevoNombreDestino,
-                    onValueChange = { nuevoNombreDestino = it; errorDestino = null },
-                    label = { Text("Nombre Clínica u Hospital") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = nuevaCiudadDestino,
-                    onValueChange = { nuevaCiudadDestino = it; errorDestino = null },
-                    label = { Text("Ciudad (ej. Concepción, Talcahuano, Chillán)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // 3. Catastro de Clínicas y Hospitales (Room + ms-catalogo)
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
-                        value = nuevoKmDestino,
-                        onValueChange = { nuevoKmDestino = it.filter { c -> c.isDigit() }; errorDestino = null },
-                        label = { Text("Km Oficial") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = "Catastro de Clientes / Centros Médicos",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
+
                     OutlinedTextField(
-                        value = nuevoPeajeDestino,
-                        onValueChange = { nuevoPeajeDestino = it.filter { c -> c.isDigit() }; errorDestino = null },
-                        label = { Text("Peaje ($)") },
+                        value = nuevoNombreDestino,
+                        onValueChange = { nuevoNombreDestino = it; viewModel.limpiarErrorDestino() },
+                        label = { Text("Nombre Clínica u Hospital") },
+                        isError = destinoErrores.nombre != null,
+                        supportingText = { destinoErrores.nombre?.let { Text(it) } },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
 
-                errorDestino?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+                    OutlinedTextField(
+                        value = nuevaCiudadDestino,
+                        onValueChange = { nuevaCiudadDestino = it; viewModel.limpiarErrorDestino() },
+                        label = { Text("Ciudad (ej. Concepción, Talcahuano, Chillán)") },
+                        isError = destinoErrores.ciudad != null,
+                        supportingText = { destinoErrores.ciudad?.let { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                Button(
-                    onClick = {
-                        val agregado = viewModel.agregarDestino(
-                            nombre = nuevoNombreDestino,
-                            ciudad = nuevaCiudadDestino,
-                            kmTexto = nuevoKmDestino,
-                            peajeTexto = nuevoPeajeDestino
-                        )
-                        if (agregado) {
-                            nuevoNombreDestino = ""
-                            nuevaCiudadDestino = ""
-                            nuevoKmDestino = ""
-                            nuevoPeajeDestino = "0"
-                        } else {
-                            errorDestino = "Complete todos los campos con valores válidos"
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Agregar Destino")
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Destinos vigentes (${destinos.size}):", fontWeight = FontWeight.SemiBold)
-                destinos.forEachIndexed { index, d ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "• ${d.nombre} (${d.ciudad}) - ${d.distanciaOficialKm} km - Peaje: $${d.peajeReferencial}",
-                            style = MaterialTheme.typography.bodyMedium,
+                        OutlinedTextField(
+                            value = nuevoKmDestino,
+                            onValueChange = { nuevoKmDestino = it.filter { c -> c.isDigit() }; viewModel.limpiarErrorDestino() },
+                            label = { Text("Km Oficial") },
+                            isError = destinoErrores.km != null,
+                            supportingText = { destinoErrores.km?.let { Text(it) } },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        if (destinos.size > 1) {
-                            TextButton(onClick = { viewModel.eliminarDestino(index) }) {
+                        OutlinedTextField(
+                            value = nuevoPeajeDestino,
+                            onValueChange = { nuevoPeajeDestino = it.filter { c -> c.isDigit() }; viewModel.limpiarErrorDestino() },
+                            label = { Text("Peaje (\$CLP)") },
+                            isError = destinoErrores.peaje != null,
+                            supportingText = { destinoErrores.peaje?.let { Text(it) } },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val ok = viewModel.agregarDestino(
+                                nombre = nuevoNombreDestino,
+                                ciudad = nuevaCiudadDestino,
+                                kmTexto = nuevoKmDestino,
+                                peajeTexto = nuevoPeajeDestino
+                            )
+                            if (ok) {
+                                nuevoNombreDestino = ""
+                                nuevaCiudadDestino = ""
+                                nuevoKmDestino = ""
+                                nuevoPeajeDestino = "0"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Agregar Destino al Catastro")
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    Text("Destinos vigentes (${destinos.size}):", fontWeight = FontWeight.SemiBold)
+
+                    destinos.forEach { d ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(d.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    text = "Eliminar",
-                                    color = MaterialTheme.colorScheme.error
+                                    text = "${d.ciudad} · Oficial: ${d.distanciaOficialKm} km · Peaje: ${Validadores.formatearClp(d.peajeReferencial)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            if (destinos.size > 1) {
+                                IconButton(onClick = { viewModel.eliminarDestino(d) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "Eliminar destino",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
                         }
+                        HorizontalDivider()
                     }
                 }
             }
+
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

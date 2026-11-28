@@ -1,5 +1,6 @@
 package com.example.teqruta.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,141 +9,215 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.teqruta.navigation.Screen
 import com.example.teqruta.viewmodel.TeqRutaViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     navController: NavController,
     viewModel: TeqRutaViewModel
 ) {
-    val estado by viewModel.loginState.collectAsState()
-    val perfiles = listOf("Técnico", "Jefe Técnico", "Admin / Finanzas")
+    val estado by viewModel.loginState.collectAsStateWithLifecycle()
+    val autenticando by viewModel.autenticando.collectAsStateWithLifecycle()
+    val errorGeneral by viewModel.errorLoginGeneral.collectAsStateWithLifecycle()
+    val estadoMs by viewModel.estadoMicroservicios.collectAsStateWithLifecycle()
+
+    var mostrarClave by remember { mutableStateOf(false) }
+
+    val perfiles = listOf(
+        "Técnico" to "Técnico",
+        "Jefe Técnico" to "Jefe",
+        "Admin / Finanzas" to "Admin"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(all = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 12.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
+        // Cabecera corporativa
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalShipping,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .size(30.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "TeqRuta · TEQMED SpA",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Control de Traslados en Terreno · Biobío y Araucanía",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
 
-        Text(
-            text = "TeqRuta · TEQMED SpA",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        Text(
-            text = "Control de Traslados en Terreno · Sede Concepción",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Card(modifier = Modifier.fillMaxWidth()) {
+        // Tarjeta de formulario validado
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = "Ingreso de Colaborador",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
 
-                // Campo nombre
                 OutlinedTextField(
                     value = estado.nombre,
                     onValueChange = viewModel::onNombreLoginChange,
-                    label = { Text(text = "Nombre completo") },
+                    label = { Text("Nombre completo") },
+                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                     isError = estado.errores.nombre != null,
                     supportingText = {
-                        estado.errores.nombre?.let {
-                            Text(text = it, color = MaterialTheme.colorScheme.error)
-                        }
+                        estado.errores.nombre?.let { Text(it) }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Campo correo
                 OutlinedTextField(
                     value = estado.correo,
                     onValueChange = viewModel::onCorreoLoginChange,
-                    label = { Text(text = "Correo institucional") },
+                    label = { Text("Correo institucional") },
+                    placeholder = { Text("n.ruiz@teqmed.cl") },
+                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                     isError = estado.errores.correo != null,
                     supportingText = {
-                        estado.errores.correo?.let {
-                            Text(text = it, color = MaterialTheme.colorScheme.error)
-                        }
+                        estado.errores.correo?.let { Text(it) }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Campo contraseña
                 OutlinedTextField(
                     value = estado.clave,
                     onValueChange = viewModel::onClaveLoginChange,
-                    label = { Text(text = "Contraseña") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    isError = estado.errores.clave != null,
-                    supportingText = {
-                        estado.errores.clave?.let {
-                            Text(text = it, color = MaterialTheme.colorScheme.error)
+                    label = { Text("Contraseña") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { mostrarClave = !mostrarClave }) {
+                            Icon(
+                                imageVector = if (mostrarClave) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Mostrar u ocultar contraseña"
+                            )
                         }
                     },
+                    visualTransformation = if (mostrarClave) VisualTransformation.None else PasswordVisualTransformation(),
+                    isError = estado.errores.clave != null,
+                    supportingText = {
+                        estado.errores.clave?.let { Text(it) }
+                    },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Selección de Perfil de Usuario según el caso
                 Text(
-                    text = "Perfil de usuario:",
+                    text = "Perfil operativo:",
                     style = MaterialTheme.typography.labelLarge
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    perfiles.forEach { rol ->
-                        FilterChip(
-                            selected = estado.perfil == rol,
-                            onClick = { viewModel.onPerfilChange(rol) },
-                            label = { Text(text = rol, style = MaterialTheme.typography.labelMedium) }
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    perfiles.forEachIndexed { index, (valorReal, etiquetaCorta) ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = perfiles.size),
+                            selected = estado.perfil == valorReal,
+                            onClick = { viewModel.onPerfilChange(valorReal) },
+                            label = { Text(etiquetaCorta, maxLines = 1) }
                         )
                     }
                 }
 
-                // Checkbox: consentimiento Ley de Protección de Datos Personales
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Checkbox(
                         checked = estado.aceptaTerminos,
                         onCheckedChange = viewModel::onAceptarTerminosChange
                     )
-                    Spacer(Modifier.width(width = 6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = "Acepto el uso laboral de GPS y resguardo de datos personales (Ley 19.628)",
                         style = MaterialTheme.typography.bodySmall
@@ -156,24 +231,52 @@ fun LoginScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+
+                AnimatedVisibility(visible = errorGeneral != null) {
+                    errorGeneral?.let {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = it,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Botón principal: validar e ingresar
+        // Botón principal: valida e inicia sesión (ms-usuarios o fallback offline)
         Button(
             onClick = {
-                if (viewModel.validarLogin()) {
-                    navController.navigate(route = "menu")
+                viewModel.iniciarSesion {
+                    navController.navigate(Screen.Menu.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
+                    }
                 }
             },
+            enabled = !autenticando,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(54.dp)
         ) {
-            Text(text = "Ingresar a TeqRuta")
+            if (autenticando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Text("Ingresar a TeqRuta", style = MaterialTheme.typography.titleMedium)
+            }
         }
 
-        // Botón auxiliar de autocompletado rápido para pruebas en clases
+        // Botón auxiliar de autocompletado rápido para defensa ante el docente
         OutlinedButton(
             onClick = {
                 viewModel.onNombreLoginChange("Nicolás Ruiz")
@@ -183,7 +286,21 @@ fun LoginScreen(
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(text = "Autocompletar datos de prueba")
+            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Autocompletar credenciales demo")
         }
+
+        // Estado rápido del backend para transparencia en la defensa
+        Text(
+            text = if (estadoMs.usuariosUp) {
+                "Backend Spring Boot conectado (${estadoMs.hostActual}:8081)"
+            } else {
+                "Modo Offline-First listo (si inicias Spring Boot se autenticará remotamente)"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
     }
 }

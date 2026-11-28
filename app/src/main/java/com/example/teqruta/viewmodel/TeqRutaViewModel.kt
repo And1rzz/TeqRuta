@@ -1,203 +1,257 @@
 package com.example.teqruta.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.teqruta.data.TeqRutaDataStore
+import com.example.teqruta.data.local.TeqRutaDatabase
+import com.example.teqruta.data.repository.TeqRutaRepository
+import com.example.teqruta.data.repository.TeqRutaRepositoryImpl
+import com.example.teqruta.model.ClimaRuta
 import com.example.teqruta.model.Destino
-import com.example.teqruta.model.LoginErrores
+import com.example.teqruta.model.DestinoFormErrores
+import com.example.teqruta.model.EstadoMicroservicios
+import com.example.teqruta.model.IndicadoresEconomicos
 import com.example.teqruta.model.LoginUiState
 import com.example.teqruta.model.Traslado
-import com.example.teqruta.model.TrasladoErrores
 import com.example.teqruta.model.TrasladoUiState
+import com.example.teqruta.model.Validadores
 import com.example.teqruta.model.Vehiculo
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 
-class TeqRutaViewModel(application: Application) : AndroidViewModel(application) {
+class TeqRutaViewModel(
+    private val repository: TeqRutaRepository
+) : ViewModel() {
 
-    // 🗃️ DataStore creado con contexto de aplicación para almacenamiento local sin conexión
-    private val dataStore = TeqRutaDataStore(context = application)
+    private val _cargando = MutableStateFlow(true)
+    val cargando: StateFlow<Boolean> = _cargando.asStateFlow()
 
-    // 🔄 Estado de carga inicial para mostrar CircularProgressIndicator
-    private val _cargando = MutableStateFlow(value = true)
-    val cargando: StateFlow<Boolean> = _cargando
+    private val _autenticando = MutableStateFlow(false)
+    val autenticando: StateFlow<Boolean> = _autenticando.asStateFlow()
 
-    // 🌐 Estado que representa si el celular tiene señal o está en Modo Terreno (Offline)
-    private val _modoOnline = MutableStateFlow(value = true)
-    val modoOnline: StateFlow<Boolean> = _modoOnline
+    private val _sincronizando = MutableStateFlow(false)
+    val sincronizando: StateFlow<Boolean> = _sincronizando.asStateFlow()
 
-    // ⛽ Tarifa vigente centralizada por litro de combustible ($)
-    private val _tarifaCombustible = MutableStateFlow(value = 1320)
-    val tarifaCombustible: StateFlow<Int> = _tarifaCombustible
+    private val _consultandoApis = MutableStateFlow(false)
+    val consultandoApis: StateFlow<Boolean> = _consultandoApis.asStateFlow()
 
-    private val _consultandoFuente = MutableStateFlow(value = false)
-    val consultandoFuente: StateFlow<Boolean> = _consultandoFuente
+    private val _errorLoginGeneral = MutableStateFlow<String?>(null)
+    val errorLoginGeneral: StateFlow<String?> = _errorLoginGeneral.asStateFlow()
 
-    // ✉️ Mensaje animado para confirmaciones visuales (AnimatedVisibility)
-    private val _mostrarMensaje = MutableStateFlow(value = false)
-    val mostrarMensaje: StateFlow<Boolean> = _mostrarMensaje
+    // Eventos efímeros para SnackbarHost (evita solapamiento de mensajes)
+    private val _eventosSnackbar = MutableSharedFlow<String>(extraBufferCapacity = 5)
+    val eventosSnackbar: SharedFlow<String> = _eventosSnackbar.asSharedFlow()
 
-    private val _textoMensaje = MutableStateFlow(value = "")
-    val textoMensaje: StateFlow<String> = _textoMensaje
+    // Flujos reactivos desde Room y DataStore
+    val traslados: StateFlow<List<Traslado>> = repository.observarTraslados()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // 👤 Estado del formulario de Inicio de Sesión y Perfil activo
-    private val _loginState = MutableStateFlow(value = LoginUiState())
-    val loginState: StateFlow<LoginUiState> = _loginState
+    val destinos: StateFlow<List<Destino>> = repository.observarDestinos()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // 📝 Estado del formulario de Registro de Traslado
-    private val _trasladoForm = MutableStateFlow(value = TrasladoUiState())
-    val trasladoForm: StateFlow<TrasladoUiState> = _trasladoForm
+    val vehiculos: StateFlow<List<Vehiculo>> = repository.observarVehiculos()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // 🏥 Catastro inicial de clínicas, hospitales y centros de diálisis (Biobío y Araucanía)
-    private val _destinos = MutableStateFlow(
-        value = listOf(
-            Destino("Clínica Biobío", "Concepción", distanciaOficialKm = 16, peajeReferencial = 0),
-            Destino("Hospital G. Grant Benavente", "Concepción", distanciaOficialKm = 10, peajeReferencial = 0),
-            Destino("Centro de Diálisis Chillán", "Chillán", distanciaOficialKm = 204, peajeReferencial = 5600),
-            Destino("Clínica Los Ángeles", "Los Ángeles", distanciaOficialKm = 252, peajeReferencial = 6400),
-            Destino("Hospital H. Henríquez Aravena", "Temuco", distanciaOficialKm = 580, peajeReferencial = 12800)
-        )
-    )
-    val destinos: StateFlow<List<Destino>> = _destinos
+    val modoOnline: StateFlow<Boolean> = repository.observarModoOnline()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    // 🚐 Vehículos disponibles (de la empresa y particulares de técnicos)
-    private val _vehiculos = MutableStateFlow(
-        value = listOf(
-            Vehiculo("Citroën Berlingo (ABCD-12)", tipo = "Empresa", rendimientoKmLitro = 14.5),
-            Vehiculo("Peugeot Partner (FGHI-34)", tipo = "Empresa", rendimientoKmLitro = 15.0),
-            Vehiculo("Chevrolet Sail (JKLM-56)", tipo = "Particular", rendimientoKmLitro = 12.5)
-        )
-    )
-    val vehiculos: StateFlow<List<Vehiculo>> = _vehiculos
+    val tarifaCombustible: StateFlow<Int> = repository.observarTarifa()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 1320)
 
-    // 📋 Lista de traslados registrados
-    private val _traslados = MutableStateFlow<List<Traslado>>(value = emptyList())
-    val traslados: StateFlow<List<Traslado>> = _traslados
+    val fuenteTarifa: StateFlow<String> = repository.observarFuenteTarifa()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "Tarifa Base TEQMED Biobío")
+
+    val backendHost: StateFlow<String> = repository.observarBackendHost()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "10.0.2.2")
+
+    // Estados de formularios y servicios externos
+    private val _loginState = MutableStateFlow(LoginUiState())
+    val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
+
+    private val _trasladoForm = MutableStateFlow(TrasladoUiState())
+    val trasladoForm: StateFlow<TrasladoUiState> = _trasladoForm.asStateFlow()
+
+    private val _destinoErrores = MutableStateFlow(DestinoFormErrores())
+    val destinoErrores: StateFlow<DestinoFormErrores> = _destinoErrores.asStateFlow()
+
+    private val _indicadores = MutableStateFlow(IndicadoresEconomicos())
+    val indicadores: StateFlow<IndicadoresEconomicos> = _indicadores.asStateFlow()
+
+    private val _climaRuta = MutableStateFlow(ClimaRuta())
+    val climaRuta: StateFlow<ClimaRuta> = _climaRuta.asStateFlow()
+
+    private val _estadoMicroservicios = MutableStateFlow(EstadoMicroservicios())
+    val estadoMicroservicios: StateFlow<EstadoMicroservicios> = _estadoMicroservicios.asStateFlow()
 
     init {
-        // 🔹 Al iniciar el ViewModel, cargamos los datos locales desde DataStore
-        cargarDatosLocales()
+        inicializar()
     }
 
-    fun cargarDatosLocales() {
+    private fun inicializar() {
         viewModelScope.launch {
-            delay(timeMillis = 800) // Simula carga inicial limpia
-            _modoOnline.value = dataStore.obtenerModoOnline().first() ?: true
-            _tarifaCombustible.value = dataStore.obtenerTarifaCombustible().first() ?: 1320
+            repository.inicializarDatos()
 
-            val guardados = dataStore.obtenerTraslados().first()
-            if (guardados != null) {
-                _traslados.value = guardados
-            } else {
-                // Datos iniciales demostrativos del caso TEQMED SpA en el primer uso
-                val ejemplosIniciales = crearTrasladosEjemplo(_tarifaCombustible.value)
-                _traslados.value = ejemplosIniciales
-                dataStore.guardarTraslados(ejemplosIniciales)
-            }
-
-            // Pre-cargar peaje sugerido del primer destino
-            val primerDestino = _destinos.value.firstOrNull()
-            if (primerDestino != null) {
-                _trasladoForm.update {
-                    it.copy(peaje = primerDestino.peajeReferencial.toString())
+            // Cargar sesión previa y caché de indicadores
+            val sesion = repository.observarSesion().first()
+            if (sesion.nombre.isNotBlank() || sesion.correo.isNotBlank()) {
+                _loginState.update {
+                    it.copy(
+                        nombre = sesion.nombre,
+                        correo = sesion.correo,
+                        perfil = sesion.perfil
+                    )
                 }
+            }
+            _indicadores.value = repository.observarIndicadoresCache().first()
+
+            val primerDestino = repository.observarDestinos().first().firstOrNull()
+            if (primerDestino != null) {
+                _trasladoForm.update { it.copy(peaje = primerDestino.peajeReferencial.toString()) }
             }
 
             _cargando.value = false
+
+            // Consultas iniciales no bloqueantes a microservicios y APIs externas
+            verificarMicroservicios()
+            consultarIndicadoresExternos(silencioso = true)
+            if (primerDestino != null) {
+                consultarClimaParaDestino(primerDestino)
+            }
         }
     }
 
+    private fun emitirAviso(mensaje: String) {
+        _eventosSnackbar.tryEmit(mensaje)
+    }
+
     // =========================================================================
-    // 1. FUNCIONES DEL FORMULARIO DE INGRESO / LOGIN (Estilo FormulariosKotlinDuoc)
+    // 1. AUTENTICACIÓN Y PERFIL
     // =========================================================================
 
     fun onNombreLoginChange(valor: String) {
+        _errorLoginGeneral.value = null
         _loginState.update { it.copy(nombre = valor, errores = it.errores.copy(nombre = null)) }
     }
 
     fun onCorreoLoginChange(valor: String) {
+        _errorLoginGeneral.value = null
         _loginState.update { it.copy(correo = valor, errores = it.errores.copy(correo = null)) }
     }
 
     fun onClaveLoginChange(valor: String) {
+        _errorLoginGeneral.value = null
         _loginState.update { it.copy(clave = valor, errores = it.errores.copy(clave = null)) }
     }
 
     fun onPerfilChange(nuevoPerfil: String) {
         _loginState.update { it.copy(perfil = nuevoPerfil) }
+        viewModelScope.launch { repository.actualizarPerfilSesion(nuevoPerfil) }
     }
 
     fun onAceptarTerminosChange(valor: Boolean) {
         _loginState.update { it.copy(aceptaTerminos = valor, errores = it.errores.copy(terminos = null)) }
     }
 
-    fun validarLogin(): Boolean {
-        val actual = _loginState.value
-        val errores = LoginErrores(
-            nombre = if (actual.nombre.isBlank()) "Ingrese su nombre" else null,
-            correo = if (!actual.correo.contains("@")) "Ingrese un correo válido (con @)" else null,
-            clave = if (actual.clave.length < 6) "La clave debe tener al menos 6 caracteres" else null,
-            terminos = if (!actual.aceptaTerminos) "Debe aceptar la política de protección de datos" else null
-        )
-
-        val hayErrores = listOfNotNull(
-            errores.nombre,
-            errores.correo,
-            errores.clave,
-            errores.terminos
-        ).isNotEmpty()
-
+    fun validarLoginLocal(): Boolean {
+        val errores = Validadores.validarLogin(_loginState.value)
         _loginState.update { it.copy(errores = errores) }
-        return !hayErrores
+        return !Validadores.tieneErrores(errores)
     }
 
-    // =========================================================================
-    // 2. CONECTIVIDAD EN TERRENO Y SINCRONIZACIÓN AUTOMÁTICA (Estilo AnimacionesEstados)
-    // =========================================================================
-
-    fun alternarModoConexion() {
+    fun iniciarSesion(onExito: () -> Unit) {
+        if (!validarLoginLocal()) return
+        val actual = _loginState.value
         viewModelScope.launch {
-            val nuevoEstadoOnline = !_modoOnline.value
-            dataStore.guardarModoOnline(nuevoEstadoOnline)
-            _modoOnline.value = nuevoEstadoOnline
-
-            if (nuevoEstadoOnline) {
-                // Si recupera señal en terreno, sincroniza automáticamente los viajes pendientes
-                val pendientes = _traslados.value.count { !it.sincronizado }
-                if (pendientes > 0) {
-                    val listaSincronizada = _traslados.value.map { it.copy(sincronizado = true) }
-                    _traslados.value = listaSincronizada
-                    dataStore.guardarTraslados(listaSincronizada)
-                    mostrarAvisoTemporal("¡Conexión recuperada! $pendientes traslado(s) sincronizado(s).")
-                } else {
-                    mostrarAvisoTemporal("Modo En Línea activado.")
-                }
+            _autenticando.value = true
+            _errorLoginGeneral.value = null
+            val resultado = repository.autenticar(
+                nombre = actual.nombre,
+                correo = actual.correo,
+                clave = actual.clave,
+                perfil = actual.perfil
+            )
+            _autenticando.value = false
+            if (resultado.exitoso) {
+                emitirAviso(resultado.mensaje)
+                onExito()
             } else {
-                mostrarAvisoTemporal("Modo Sin Conexión (Terreno): los viajes se guardarán en el celular.")
+                _errorLoginGeneral.value = resultado.mensaje
             }
         }
     }
 
-    private fun mostrarAvisoTemporal(mensaje: String) {
+    fun cerrarSesion(onDone: () -> Unit) {
         viewModelScope.launch {
-            _textoMensaje.value = mensaje
-            _mostrarMensaje.value = true
-            delay(timeMillis = 2800)
-            _mostrarMensaje.value = false
+            repository.cerrarSesion()
+            _loginState.update { it.copy(clave = "", aceptaTerminos = false) }
+            onDone()
         }
     }
 
     // =========================================================================
-    // 3. REGISTRO DE TRASLADO, CÁLCULO DE COSTOS Y DETECCIÓN DE DESVIACIONES
+    // 2. CONECTIVIDAD, MICROSERVICIOS SPRING BOOT Y SINCRONIZACIÓN OFFLINE
+    // =========================================================================
+
+    fun alternarModoConexion() {
+        viewModelScope.launch {
+            val nuevoEstadoOnline = !modoOnline.value
+            repository.guardarModoOnline(nuevoEstadoOnline)
+            if (nuevoEstadoOnline) {
+                sincronizarAhora()
+            } else {
+                emitirAviso("Modo Terreno (Sin Conexión): los viajes se guardan en Room SQLite.")
+            }
+        }
+    }
+
+    fun sincronizarAhora() {
+        viewModelScope.launch {
+            _sincronizando.value = true
+            val res = repository.sincronizarPendientes()
+            _estadoMicroservicios.value = repository.verificarMicroservicios()
+            _sincronizando.value = false
+            emitirAviso(res.mensaje)
+        }
+    }
+
+    fun verificarMicroservicios() {
+        viewModelScope.launch {
+            _estadoMicroservicios.update { it.copy(verificando = true) }
+            _estadoMicroservicios.value = repository.verificarMicroservicios()
+        }
+    }
+
+    fun actualizarBackendHost(nuevoHost: String) {
+        if (nuevoHost.isBlank()) return
+        viewModelScope.launch {
+            repository.guardarBackendHost(nuevoHost.trim())
+            val estado = repository.verificarMicroservicios()
+            _estadoMicroservicios.value = estado
+            emitirAviso("Servidor backend actualizado a ${estado.hostActual} (${estado.activosCount}/3 activos)")
+        }
+    }
+
+    // =========================================================================
+    // 3. FORMULARIO Y REGISTRO DE TRASLADO
     // =========================================================================
 
     fun onDestinoSeleccionado(index: Int) {
-        val destino = _destinos.value.getOrNull(index) ?: return
+        val destino = destinos.value.getOrNull(index) ?: return
         _trasladoForm.update {
             it.copy(
                 destinoIndex = index,
@@ -205,6 +259,7 @@ class TeqRutaViewModel(application: Application) : AndroidViewModel(application)
                 errores = it.errores.copy(peaje = null)
             )
         }
+        consultarClimaParaDestino(destino)
     }
 
     fun onVehiculoSeleccionado(index: Int) {
@@ -212,7 +267,7 @@ class TeqRutaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onHoraInicioChange(valor: String) {
-        _trasladoForm.update { it.copy(horaInicio = valor, errores = it.errores.copy(horaInicio = null)) }
+        _trasladoForm.update { it.copy(horaInicio = valor, errores = it.errores.copy(horaInicio = null, horaFin = null)) }
     }
 
     fun onHoraFinChange(valor: String) {
@@ -220,7 +275,6 @@ class TeqRutaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onKmDeclaradosChange(valor: String) {
-        // Solo permitimos dígitos para evitar errores de formato
         val filtrado = valor.filter { it.isDigit() }
         _trasladoForm.update { it.copy(kmDeclarados = filtrado, errores = it.errores.copy(kmDeclarados = null)) }
     }
@@ -230,41 +284,34 @@ class TeqRutaViewModel(application: Application) : AndroidViewModel(application)
         _trasladoForm.update { it.copy(peaje = filtrado, errores = it.errores.copy(peaje = null)) }
     }
 
-    fun onUbicacionCapturada(coordenadas: String) {
+    fun onUbicacionCapturada(coordenadas: String, lat: Double? = null, lon: Double? = null) {
         _trasladoForm.update { it.copy(ubicacionGps = coordenadas) }
+        if (lat != null && lon != null) {
+            viewModelScope.launch {
+                _climaRuta.value = repository.consultarClimaDestino(lat, lon, "Posición GPS actual")
+            }
+        }
     }
 
     fun onFotoCapturada(uriString: String) {
         _trasladoForm.update { it.copy(fotoUri = uriString) }
     }
 
-    fun validarYGuardarTraslado(): Boolean {
+    fun validarYGuardarTraslado(onGuardado: () -> Unit = {}): Boolean {
         val form = _trasladoForm.value
-        val kmNum = form.kmDeclarados.toIntOrNull()
-        val peajeNum = form.peaje.toIntOrNull()
-
-        val errores = TrasladoErrores(
-            horaInicio = if (form.horaInicio.isBlank()) "Ingrese hora de inicio" else null,
-            horaFin = if (form.horaFin.isBlank()) "Ingrese hora de término" else null,
-            kmDeclarados = if (kmNum == null || kmNum <= 0) "Ingrese un kilometraje mayor a 0" else null,
-            peaje = if (peajeNum == null || peajeNum < 0) "Ingrese monto de peaje válido (0 o más)" else null
-        )
-
-        val hayErrores = listOfNotNull(
-            errores.horaInicio,
-            errores.horaFin,
-            errores.kmDeclarados,
-            errores.peaje
-        ).isNotEmpty()
-
+        val errores = Validadores.validarTraslado(form)
         _trasladoForm.update { it.copy(errores = errores) }
-        if (hayErrores) return false
+        if (Validadores.tieneErrores(errores)) return false
 
-        val destino = _destinos.value[form.destinoIndex]
-        val vehiculo = _vehiculos.value[form.vehiculoIndex]
-        val tarifaActual = _tarifaCombustible.value
-        val kmFinal = kmNum!!
-        val peajeFinal = peajeNum!!
+        val listaDestinos = destinos.value
+        val listaVehiculos = vehiculos.value
+        if (listaDestinos.isEmpty() || listaVehiculos.isEmpty()) return false
+
+        val destino = listaDestinos.getOrElse(form.destinoIndex) { listaDestinos.first() }
+        val vehiculo = listaVehiculos.getOrElse(form.vehiculoIndex) { listaVehiculos.first() }
+        val tarifaActual = tarifaCombustible.value
+        val kmFinal = form.kmDeclarados.toInt()
+        val peajeFinal = form.peaje.toInt()
 
         val costoComb = Traslado.calcularCostoCombustible(
             kmDeclarados = kmFinal,
@@ -272,12 +319,9 @@ class TeqRutaViewModel(application: Application) : AndroidViewModel(application)
             tarifaPorLitro = tarifaActual
         )
         val costoTotal = costoComb + peajeFinal
-        val desviacion = Traslado.detectarDesviacion(
-            kmDeclarados = kmFinal,
-            kmOficiales = destino.distanciaOficialKm
-        )
-
+        val desviacion = Traslado.detectarDesviacion(kmFinal, destino.distanciaOficialKm)
         val nombreTecnico = _loginState.value.nombre.ifBlank { "Técnico Terreno" }
+        val fechaAhora = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
 
         val nuevoTraslado = Traslado(
             id = System.currentTimeMillis(),
@@ -286,173 +330,168 @@ class TeqRutaViewModel(application: Application) : AndroidViewModel(application)
             tipoVehiculo = vehiculo.tipo,
             destino = destino.nombre,
             ciudad = destino.ciudad,
-            horaInicio = form.horaInicio,
-            horaFin = form.horaFin,
+            horaInicio = form.horaInicio.trim(),
+            horaFin = form.horaFin.trim(),
             kmOficiales = destino.distanciaOficialKm,
             kmDeclarados = kmFinal,
             peaje = peajeFinal,
             tarifaCombustible = tarifaActual,
+            rendimientoKmLitro = vehiculo.rendimientoKmLitro,
             costoCombustible = costoComb,
             costoTotal = costoTotal,
             tieneDesviacion = desviacion,
             ubicacionGps = form.ubicacionGps,
             fotoUri = form.fotoUri,
-            sincronizado = _modoOnline.value,
-            estadoValidacion = "Pendiente"
+            sincronizado = false,
+            estadoValidacion = "Pendiente",
+            observacionJefatura = "",
+            fechaRegistro = fechaAhora
         )
 
         viewModelScope.launch {
-            val nuevaLista = listOf(nuevoTraslado) + _traslados.value
-            _traslados.value = nuevaLista
-            dataStore.guardarTraslados(nuevaLista)
-
-            // Limpiamos campos del viaje dejando listo para la siguiente visita
+            val (_, msg) = repository.registrarTraslado(nuevoTraslado, modoOnline.value)
             _trasladoForm.value = TrasladoUiState(
                 destinoIndex = 0,
                 vehiculoIndex = form.vehiculoIndex,
-                peaje = _destinos.value.first().peajeReferencial.toString()
+                peaje = listaDestinos.first().peajeReferencial.toString()
             )
-
-            val textoEstado = if (_modoOnline.value) {
-                "¡Traslado registrado y sincronizado exitosamente!"
-            } else {
-                "¡Traslado guardado en el teléfono (Modo Sin Conexión)!"
-            }
-            mostrarAvisoTemporal(textoEstado)
-        }
-
-        return true
-    }
-
-    // =========================================================================
-    // 4. VALIDACIÓN POR JEFE DE SERVICIO TÉCNICO
-    // =========================================================================
-
-    fun actualizarValidacionTraslado(idTraslado: Long, nuevoEstado: String) {
-        viewModelScope.launch {
-            val actualizada = _traslados.value.map { traslado ->
-                if (traslado.id == idTraslado) traslado.copy(estadoValidacion = nuevoEstado)
-                else traslado
-            }
-            _traslados.value = actualizada
-            dataStore.guardarTraslados(actualizada)
-            mostrarAvisoTemporal("Traslado marcado como: $nuevoEstado")
-        }
-    }
-
-    // =========================================================================
-    // 5. ADMINISTRACIÓN DE TARIFAS (FUENTE PÚBLICA ENAP) Y DESTINOS
-    // =========================================================================
-
-    fun consultarTarifaFuentePublica() {
-        viewModelScope.launch {
-            _consultandoFuente.value = true
-            delay(timeMillis = 1200) // Simula consulta a API pública de precios de combustible (CNE/ENAP Biobío)
-            val precioPublicoVigente = 1345 // $/Litro referencial Gasolina 93 / Diésel promedio Región del Biobío
-            _tarifaCombustible.value = precioPublicoVigente
-            dataStore.guardarTarifaCombustible(precioPublicoVigente)
-            _consultandoFuente.value = false
-            mostrarAvisoTemporal("Tarifa actualizada desde fuente pública CNE/ENAP: $$precioPublicoVigente / L")
-        }
-    }
-
-    fun guardarTarifaManual(nuevoPrecioTexto: String): Boolean {
-        val precio = nuevoPrecioTexto.toIntOrNull()
-        if (precio == null || precio < 500 || precio > 3000) return false
-        viewModelScope.launch {
-            _tarifaCombustible.value = precio
-            dataStore.guardarTarifaCombustible(precio)
-            mostrarAvisoTemporal("Tarifa centralizada actualizada a $$precio / L")
+            emitirAviso(msg)
+            onGuardado()
         }
         return true
     }
 
-    fun agregarDestino(nombre: String, ciudad: String, kmTexto: String, peajeTexto: String): Boolean {
-        val km = kmTexto.toIntOrNull()
-        val peaje = peajeTexto.toIntOrNull()
-        if (nombre.isBlank() || ciudad.isBlank() || km == null || km <= 0 || peaje == null || peaje < 0) {
-            return false
+    // =========================================================================
+    // 4. VALIDACIÓN DE JEFATURA Y DETALLE
+    // =========================================================================
+
+    fun actualizarValidacionTraslado(
+        idTraslado: Long,
+        nuevoEstado: String,
+        observacion: String = ""
+    ) {
+        viewModelScope.launch {
+            val msg = repository.actualizarValidacion(idTraslado, nuevoEstado, observacion)
+            emitirAviso(msg)
         }
+    }
+
+    fun eliminarTraslado(idTraslado: Long, onEliminado: () -> Unit = {}) {
+        viewModelScope.launch {
+            val msg = repository.eliminarTraslado(idTraslado)
+            emitirAviso(msg)
+            onEliminado()
+        }
+    }
+
+    // =========================================================================
+    // 5. APIS EXTERNAS (MINDICADOR.CL + OPEN-METEO) Y CATÁLOGO
+    // =========================================================================
+
+    fun consultarIndicadoresExternos(
+        silencioso: Boolean = false,
+        ajustarTarifaSugerida: Boolean = false
+    ) {
+        viewModelScope.launch {
+            _consultandoApis.value = true
+            val res = repository.consultarIndicadoresExternos()
+            _indicadores.value = res.indicadores
+
+            if (ajustarTarifaSugerida && res.indicadores.esEnVivo) {
+                // Tarifa referencial indexada al dólar observado (estimación transparente para demo)
+                val precioReferencial = (res.indicadores.dolarValor * 1.32)
+                    .roundToInt()
+                    .coerceIn(1150, 1650)
+                val msgTarifa = repository.actualizarTarifa(
+                    precio = precioReferencial,
+                    fuente = "Indexado API mindicador.cl (USD ${Validadores.formatearClp(res.indicadores.dolarValor.toInt())})"
+                )
+                if (!silencioso) emitirAviso(msgTarifa)
+            } else if (!silencioso) {
+                emitirAviso(res.mensaje)
+            }
+            _consultandoApis.value = false
+        }
+    }
+
+    fun consultarClimaParaDestino(destino: Destino) {
+        viewModelScope.launch {
+            _climaRuta.value = repository.consultarClimaDestino(
+                lat = destino.latitud,
+                lon = destino.longitud,
+                ubicacion = "${destino.nombre} (${destino.ciudad})"
+            )
+        }
+    }
+
+    fun guardarTarifaManual(nuevoPrecioTexto: String): String? {
+        val error = Validadores.validarTarifa(nuevoPrecioTexto)
+        if (error != null) return error
+        val precio = nuevoPrecioTexto.toInt()
+        viewModelScope.launch {
+            val msg = repository.actualizarTarifa(precio, "Ajuste Manual Administrador")
+            emitirAviso(msg)
+        }
+        return null
+    }
+
+    fun limpiarErrorDestino() {
+        _destinoErrores.value = DestinoFormErrores()
+    }
+
+    fun agregarDestino(
+        nombre: String,
+        ciudad: String,
+        kmTexto: String,
+        peajeTexto: String
+    ): Boolean {
+        val errores = Validadores.validarDestino(nombre, ciudad, kmTexto, peajeTexto)
+        _destinoErrores.value = errores
+        if (Validadores.tieneErrores(errores)) return false
+
         val nuevo = Destino(
             nombre = nombre.trim(),
             ciudad = ciudad.trim(),
-            distanciaOficialKm = km,
-            peajeReferencial = peaje
+            distanciaOficialKm = kmTexto.toInt(),
+            peajeReferencial = peajeTexto.toInt()
         )
-        _destinos.update { it + nuevo }
-        mostrarAvisoTemporal("Cliente '${nuevo.nombre}' agregado al catastro.")
+        viewModelScope.launch {
+            val msg = repository.agregarDestino(nuevo)
+            emitirAviso(msg)
+        }
         return true
     }
 
-    fun eliminarDestino(index: Int) {
-        val listaActual = _destinos.value
-        if (listaActual.size <= 1) {
-            mostrarAvisoTemporal("Debe mantenerse al menos 1 destino en el catastro.")
-            return
-        }
-        val eliminado = listaActual.getOrNull(index) ?: return
-        val nuevaLista = listaActual.filterIndexed { i, _ -> i != index }
-        _destinos.value = nuevaLista
-
-        // Ajustamos el índice seleccionado en el formulario para evitar errores de rango
-        if (_trasladoForm.value.destinoIndex >= nuevaLista.size) {
-            _trasladoForm.update {
-                it.copy(
-                    destinoIndex = 0,
-                    peaje = nuevaLista.first().peajeReferencial.toString()
-                )
+    fun eliminarDestino(destino: Destino) {
+        viewModelScope.launch {
+            val msg = repository.eliminarDestino(destino)
+            emitirAviso(msg)
+            val restantes = destinos.value
+            if (_trasladoForm.value.destinoIndex >= restantes.size && restantes.isNotEmpty()) {
+                _trasladoForm.update {
+                    it.copy(destinoIndex = 0, peaje = restantes.first().peajeReferencial.toString())
+                }
             }
         }
-        mostrarAvisoTemporal("Destino '${eliminado.nombre}' eliminado.")
     }
 
-    // Datos iniciales para evidenciar el funcionamiento inmediato ante el docente
-    private fun crearTrasladosEjemplo(tarifa: Int): List<Traslado> {
-        val costo1 = Traslado.calcularCostoCombustible(16, 14.5, tarifa)
-        val viaje1 = Traslado(
-            id = 1001L,
-            tecnico = "Nicolás Ruiz",
-            vehiculo = "Citroën Berlingo (ABCD-12)",
-            tipoVehiculo = "Empresa",
-            destino = "Clínica Biobío",
-            ciudad = "Concepción",
-            horaInicio = "08:45",
-            horaFin = "10:30",
-            kmOficiales = 16,
-            kmDeclarados = 17,
-            peaje = 0,
-            tarifaCombustible = tarifa,
-            costoCombustible = costo1,
-            costoTotal = costo1,
-            tieneDesviacion = Traslado.detectarDesviacion(17, 16),
-            ubicacionGps = "Lat: -36.7953, Lon: -73.0614",
-            fotoUri = "",
-            sincronizado = true,
-            estadoValidacion = "Validado"
-        )
-
-        val costo2 = Traslado.calcularCostoCombustible(260, 12.5, tarifa)
-        val viaje2 = Traslado(
-            id = 1002L,
-            tecnico = "Camila Soto",
-            vehiculo = "Chevrolet Sail (JKLM-56)",
-            tipoVehiculo = "Particular",
-            destino = "Centro de Diálisis Chillán",
-            ciudad = "Chillán",
-            horaInicio = "11:00",
-            horaFin = "15:20",
-            kmOficiales = 204,
-            kmDeclarados = 260, // Supera >20% la distancia oficial -> Detecta desviación
-            peaje = 5600,
-            tarifaCombustible = tarifa,
-            costoCombustible = costo2,
-            costoTotal = costo2 + 5600,
-            tieneDesviacion = Traslado.detectarDesviacion(260, 204),
-            ubicacionGps = "Lat: -36.6063, Lon: -72.1023",
-            fotoUri = "",
-            sincronizado = true,
-            estadoValidacion = "Pendiente"
-        )
-        return listOf(viaje2, viaje1)
+    companion object {
+        fun factory(context: Context): ViewModelProvider.Factory {
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val db = TeqRutaDatabase.getInstance(appContext)
+                    val dataStore = TeqRutaDataStore(appContext)
+                    val repo = TeqRutaRepositoryImpl(
+                        trasladoDao = db.trasladoDao(),
+                        destinoDao = db.destinoDao(),
+                        vehiculoDao = db.vehiculoDao(),
+                        dataStore = dataStore
+                    )
+                    return TeqRutaViewModel(repo) as T
+                }
+            }
+        }
     }
 }

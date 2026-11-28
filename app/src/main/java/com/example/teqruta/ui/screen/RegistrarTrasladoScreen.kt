@@ -2,7 +2,6 @@ package com.example.teqruta.ui.screen
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,21 +18,38 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,54 +57,69 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.teqruta.model.Traslado
+import com.example.teqruta.model.Validadores
+import com.example.teqruta.navigation.Screen
+import com.example.teqruta.ui.theme.NaranjaOffline
+import com.example.teqruta.ui.theme.RojoAlerta
+import com.example.teqruta.ui.theme.VerdeOk
+import com.example.teqruta.util.PhotoStorage
 import com.example.teqruta.viewmodel.TeqRutaViewModel
 import com.google.android.gms.location.LocationServices
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegistrarTrasladoScreen(
     navController: NavController,
     viewModel: TeqRutaViewModel
 ) {
     val context = LocalContext.current
-    val form by viewModel.trasladoForm.collectAsState()
-    val destinos by viewModel.destinos.collectAsState()
-    val vehiculos by viewModel.vehiculos.collectAsState()
-    val tarifa by viewModel.tarifaCombustible.collectAsState()
-    val modoOnline by viewModel.modoOnline.collectAsState()
+    val form by viewModel.trasladoForm.collectAsStateWithLifecycle()
+    val destinos by viewModel.destinos.collectAsStateWithLifecycle()
+    val vehiculos by viewModel.vehiculos.collectAsStateWithLifecycle()
+    val tarifa by viewModel.tarifaCombustible.collectAsStateWithLifecycle()
+    val modoOnline by viewModel.modoOnline.collectAsStateWithLifecycle()
+    val clima by viewModel.climaRuta.collectAsStateWithLifecycle()
+
+    if (destinos.isEmpty() || vehiculos.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Cargando catálogo de destinos y vehículos...")
+        }
+        return
+    }
 
     val destinoActual = destinos.getOrElse(form.destinoIndex) { destinos.first() }
     val vehiculoActual = vehiculos.getOrElse(form.vehiculoIndex) { vehiculos.first() }
 
-    // Estados locales para Cámara y Geolocalización (basado en camara_geolocalizacion del profesor)
+    var destinosExpanded by remember { mutableStateOf(false) }
+    var vehiculosExpanded by remember { mutableStateOf(false) }
+
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var showCameraPermissionDialog by remember { mutableStateOf(false) }
     var showLocationPermissionDialog by remember { mutableStateOf(false) }
 
-    // 1. Launcher para Galería
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            viewModel.onFotoCapturada(uri.toString())
+            val persistente = PhotoStorage.copiarUriAGaleriaInterna(context, uri)
+            viewModel.onFotoCapturada(persistente)
         }
     }
 
-    // 2. Launcher para Cámara
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
@@ -97,12 +128,11 @@ fun RegistrarTrasladoScreen(
         }
     }
 
-    // 3. Permiso de Cámara
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            val uri = crearUriTemporalFoto(context)
+            val uri = PhotoStorage.crearUriFotoPersistente(context)
             tempCameraUri = uri
             cameraLauncher.launch(uri)
         } else {
@@ -113,7 +143,7 @@ fun RegistrarTrasladoScreen(
     fun abrirCamara() {
         val check = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
         if (check == PackageManager.PERMISSION_GRANTED) {
-            val uri = crearUriTemporalFoto(context)
+            val uri = PhotoStorage.crearUriFotoPersistente(context)
             tempCameraUri = uri
             cameraLauncher.launch(uri)
         } else {
@@ -121,16 +151,19 @@ fun RegistrarTrasladoScreen(
         }
     }
 
-    // 4. Obtención y Permiso de Geolocalización GPS
     @SuppressLint("MissingPermission")
     fun obtenerUbicacionActual() {
         fusedLocationClient.lastLocation.addOnSuccessListener { location ->
             if (location != null) {
                 val lat = String.format(Locale.US, "%.4f", location.latitude)
                 val lon = String.format(Locale.US, "%.4f", location.longitude)
-                viewModel.onUbicacionCapturada("Lat: $lat, Lon: $lon")
+                viewModel.onUbicacionCapturada("Lat: $lat, Lon: $lon", location.latitude, location.longitude)
             } else {
-                viewModel.onUbicacionCapturada("GPS activo sin última posición (Sede Concepción ref.)")
+                viewModel.onUbicacionCapturada(
+                    "GPS ref. ${destinoActual.ciudad} (${destinoActual.latitud}, ${destinoActual.longitud})",
+                    destinoActual.latitud,
+                    destinoActual.longitud
+                )
             }
         }.addOnFailureListener { e ->
             viewModel.onUbicacionCapturada("Error GPS: ${e.message}")
@@ -140,31 +173,23 @@ fun RegistrarTrasladoScreen(
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val fine = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
-        val coarse = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
-        if (fine || coarse) {
-            obtenerUbicacionActual()
-        } else {
-            showLocationPermissionDialog = true
-        }
+        val granted = (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true) ||
+            (permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
+        if (granted) obtenerUbicacionActual() else showLocationPermissionDialog = true
     }
 
     fun solicitarUbicacion() {
-        val fineCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarseCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (fineCheck == PackageManager.PERMISSION_GRANTED || coarseCheck == PackageManager.PERMISSION_GRANTED) {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED) {
             obtenerUbicacionActual()
         } else {
             locationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             )
         }
     }
 
-    // Cálculo en vivo para vista previa auditable
     val kmIngresados = form.kmDeclarados.toIntOrNull() ?: 0
     val peajeIngresado = form.peaje.toIntOrNull() ?: 0
     val costoCombustiblePrevio = Traslado.calcularCostoCombustible(
@@ -173,342 +198,389 @@ fun RegistrarTrasladoScreen(
         tarifaPorLitro = tarifa
     )
     val costoTotalPrevio = costoCombustiblePrevio + peajeIngresado
-    val hayDesviacionPrevia = Traslado.detectarDesviacion(
-        kmDeclarados = kmIngresados,
-        kmOficiales = destinoActual.distanciaOficialKm
-    )
+    val hayDesviacionPrevia = Traslado.detectarDesviacion(kmIngresados, destinoActual.distanciaOficialKm)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Registrar Traslado",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            TextButton(onClick = { navController.popBackStack() }) {
-                Text("← Volver")
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("Registrar Traslado") },
+            actions = {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = (if (modoOnline) VerdeOk else NaranjaOffline).copy(alpha = 0.14f),
+                    modifier = Modifier.padding(end = 12.dp)
+                ) {
+                    Text(
+                        text = if (modoOnline) "En línea" else "Offline",
+                        color = if (modoOnline) VerdeOk else NaranjaOffline,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
-        }
-
-        Text(
-            text = if (modoOnline) "Estado: En línea (se sincronizará al guardar)"
-            else "Estado: Sin señal (se guardará localmente en el celular)",
-            color = if (modoOnline) Color(0xFF2E7D32) else Color(0xFFEF6C00),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold
         )
 
-        // Selección rápida de Cliente / Destino
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("1. Cliente / Centro Médico Visitado:", fontWeight = FontWeight.SemiBold)
-                destinos.forEachIndexed { index, destino ->
-                    FilterChip(
-                        selected = form.destinoIndex == index,
-                        onClick = { viewModel.onDestinoSeleccionado(index) },
-                        label = {
-                            Text("${destino.nombre} (${destino.ciudad}) · Oficial: ${destino.distanciaOficialKm} km")
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        // Selección rápida de Vehículo
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("2. Vehículo Asignado:", fontWeight = FontWeight.SemiBold)
-                vehiculos.forEachIndexed { index, vehiculo ->
-                    FilterChip(
-                        selected = form.vehiculoIndex == index,
-                        onClick = { viewModel.onVehiculoSeleccionado(index) },
-                        label = {
-                            Text("${vehiculo.nombre} · ${vehiculo.tipo} (${vehiculo.rendimientoKmLitro} km/L)")
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        // Horarios, Kilometraje y Peajes
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Destino y Vehículo con Dropdowns Material 3
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("3. Datos del Recorrido:", fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = {
-                        val horaActual = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                        viewModel.onHoraFinChange(horaActual)
-                    }) {
-                        Text("Usar hora actual")
-                    }
-                }
+                    Text("1. Destino y Flota Asignada", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = form.horaInicio,
-                        onValueChange = viewModel::onHoraInicioChange,
-                        label = { Text("Hora Inicio") },
-                        isError = form.errores.horaInicio != null,
-                        supportingText = {
-                            form.errores.horaInicio?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedTextField(
-                        value = form.horaFin,
-                        onValueChange = viewModel::onHoraFinChange,
-                        label = { Text("Hora Término") },
-                        isError = form.errores.horaFin != null,
-                        supportingText = {
-                            form.errores.horaFin?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = form.kmDeclarados,
-                    onValueChange = viewModel::onKmDeclaradosChange,
-                    label = { Text("Kilometraje recorrido declarado (km)") },
-                    isError = form.errores.kmDeclarados != null,
-                    supportingText = {
-                        form.errores.kmDeclarados?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error)
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = form.peaje,
-                    onValueChange = viewModel::onPeajeChange,
-                    label = { Text("Monto peajes pagados ($)") },
-                    isError = form.errores.peaje != null,
-                    supportingText = {
-                        form.errores.peaje?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error)
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        // 4. Respaldo GPS y Fotografía (Odómetro / Peaje)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "4. Verificación en Terreno (GPS y Comprobante)",
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text(
-                    text = "Ubicación: ${form.ubicacionGps}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = { solicitarUbicacion() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Obtener Ubicación GPS Actual")
-                }
-
-                // Marco de vista previa de la foto (estilo camara_geolocalizacion)
-                Card(
-                    modifier = Modifier
-                        .size(160.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                    ExposedDropdownMenuBox(
+                        expanded = destinosExpanded,
+                        onExpandedChange = { destinosExpanded = it }
                     ) {
-                        if (form.fotoUri.isNotBlank()) {
-                            AsyncImage(
-                                model = Uri.parse(form.fotoUri),
-                                contentDescription = "Foto comprobante u odómetro",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
+                        OutlinedTextField(
+                            value = "${destinoActual.nombre} (${destinoActual.ciudad}) · ${destinoActual.distanciaOficialKm} km",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Cliente / Centro Médico") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = destinosExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = destinosExpanded,
+                            onDismissRequest = { destinosExpanded = false }
+                        ) {
+                            destinos.forEachIndexed { index, destino ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("${destino.nombre} (${destino.ciudad}) · Oficial ${destino.distanciaOficialKm} km")
+                                    },
+                                    onClick = {
+                                        viewModel.onDestinoSeleccionado(index)
+                                        destinosExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Clima real en el destino desde API Open-Meteo
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Thermostat, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Text(
-                                text = "Sin foto de peaje / tablero",
+                                text = if (clima.esEnVivo) {
+                                    "Clima en ruta (${clima.ubicacion}): ${clima.temperaturaC}°C · ${clima.descripcion} · Viento ${clima.velocidadVientoKmh} km/h"
+                                } else {
+                                    "Clima Open-Meteo: ${clima.descripcion}"
+                                },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    OutlinedButton(onClick = {
-                        galleryLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    ExposedDropdownMenuBox(
+                        expanded = vehiculosExpanded,
+                        onExpandedChange = { vehiculosExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = "${vehiculoActual.nombre} · ${vehiculoActual.tipo} (${vehiculoActual.rendimientoKmLitro} km/L)",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Vehículo utilizado") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = vehiculosExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
                         )
-                    }) {
-                        Text("Galería")
-                    }
-
-                    OutlinedButton(onClick = { abrirCamara() }) {
-                        Text("Tomar Foto")
+                        ExposedDropdownMenu(
+                            expanded = vehiculosExpanded,
+                            onDismissRequest = { vehiculosExpanded = false }
+                        ) {
+                            vehiculos.forEachIndexed { index, vehiculo ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("${vehiculo.nombre} · ${vehiculo.tipo} (${vehiculo.rendimientoKmLitro} km/L)")
+                                    },
+                                    onClick = {
+                                        viewModel.onVehiculoSeleccionado(index)
+                                        vehiculosExpanded = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Vista previa del cálculo centralizado y auditable
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("Cálculo Centralizado de Costo:", fontWeight = FontWeight.Bold)
-                Text("Tarifa vigente combustible: $$tarifa / L")
-                Text("Combustible estimado: $$costoCombustiblePrevio + Peajes: $$peajeIngresado")
-                Text(
-                    text = "Costo Total del Traslado: $$costoTotalPrevio",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+            // 2. Datos del recorrido validados
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("2. Horarios, Kilometraje y Peajes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = {
+                            val horaActual = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                            viewModel.onHoraFinChange(horaActual)
+                        }) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hora actual")
+                        }
+                    }
 
-                AnimatedVisibility(visible = hayDesviacionPrevia) {
-                    Text(
-                        text = "⚠️ Atención: Distancia declarada ($kmIngresados km) supera en más de 20% la distancia oficial (${destinoActual.distanciaOficialKm} km). Quedará marcada para revisión de Jefatura.",
-                        color = Color(0xFFB71C1C),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = form.horaInicio,
+                            onValueChange = viewModel::onHoraInicioChange,
+                            label = { Text("Inicio (HH:mm)") },
+                            isError = form.errores.horaInicio != null,
+                            supportingText = { form.errores.horaInicio?.let { Text(it) } },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = form.horaFin,
+                            onValueChange = viewModel::onHoraFinChange,
+                            label = { Text("Término (HH:mm)") },
+                            isError = form.errores.horaFin != null,
+                            supportingText = { form.errores.horaFin?.let { Text(it) } },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = form.kmDeclarados,
+                        onValueChange = viewModel::onKmDeclaradosChange,
+                        label = { Text("Kilometraje recorrido declarado (km)") },
+                        placeholder = { Text("Distancia oficial: ${destinoActual.distanciaOficialKm} km") },
+                        isError = form.errores.kmDeclarados != null,
+                        supportingText = { form.errores.kmDeclarados?.let { Text(it) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = form.peaje,
+                        onValueChange = viewModel::onPeajeChange,
+                        label = { Text("Monto peajes pagados (\$CLP)") },
+                        isError = form.errores.peaje != null,
+                        supportingText = { form.errores.peaje?.let { Text(it) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-        }
 
-        // Botón Guardar
-        Button(
-            onClick = {
-                if (viewModel.validarYGuardarTraslado()) {
-                    navController.navigate("historial") {
-                        popUpTo("menu")
+            // 3. Verificación en terreno (GPS y Foto persistente)
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "3. Evidencia en Terreno (GPS y Comprobante)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "GPS: ${form.ubicacionGps}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedButton(
+                        onClick = { solicitarUbicacion() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Capturar GPS Actual + Clima")
+                    }
+
+                    Card(
+                        modifier = Modifier
+                            .size(165.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (form.fotoUri.isNotBlank()) {
+                                AsyncImage(
+                                    model = Uri.parse(form.fotoUri),
+                                    contentDescription = "Comprobante de peaje o tablero",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Text(
+                                    text = "Sin comprobante adjunto",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Galería")
+                        }
+
+                        OutlinedButton(
+                            onClick = { abrirCamara() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cámara")
+                        }
                     }
                 }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-        ) {
-            Text("Guardar Registro de Traslado")
+            }
+
+            // 4. Cálculo centralizado auditable
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Cálculo Centralizado Auditable",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Tarifa vigente: ${Validadores.formatearClp(tarifa)} / L · Rendimiento: ${vehiculoActual.rendimientoKmLitro} km/L",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Combustible: ${Validadores.formatearClp(costoCombustiblePrevio)} + Peaje: ${Validadores.formatearClp(peajeIngresado)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Costo Total: ${Validadores.formatearClp(costoTotalPrevio)}",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+
+                    AnimatedVisibility(visible = hayDesviacionPrevia) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RojoAlerta)
+                            Text(
+                                text = "Desviación >20% (${kmIngresados} km vs ${destinoActual.distanciaOficialKm} km oficiales). Quedará marcado para auditoría.",
+                                color = RojoAlerta,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    viewModel.validarYGuardarTraslado {
+                        navController.navigate(Screen.Historial.route) {
+                            popUpTo(Screen.Menu.route)
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+            ) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Guardar Registro de Traslado", style = MaterialTheme.typography.titleMedium)
+            }
+
+            Spacer(Modifier.height(8.dp))
         }
     }
 
-    // Diálogo permiso de Cámara denegado
     if (showCameraPermissionDialog) {
         AlertDialog(
             onDismissRequest = { showCameraPermissionDialog = false },
             title = { Text("Permiso de Cámara Requerido") },
-            text = { Text("Para fotografiar el comprobante de peaje o el tablero es necesario otorgar permiso de cámara.") },
+            text = { Text("Autoriza la cámara para fotografiar el comprobante de peaje o el tablero del vehículo.") },
             confirmButton = {
                 Button(onClick = {
                     showCameraPermissionDialog = false
                     cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                }) {
-                    Text("Solicitar Permiso")
-                }
+                }) { Text("Solicitar Permiso") }
             },
             dismissButton = {
-                TextButton(onClick = { showCameraPermissionDialog = false }) {
-                    Text("Cancelar")
-                }
+                TextButton(onClick = { showCameraPermissionDialog = false }) { Text("Cancelar") }
             }
         )
     }
 
-    // Diálogo permiso de Ubicación denegado
     if (showLocationPermissionDialog) {
         AlertDialog(
             onDismissRequest = { showLocationPermissionDialog = false },
             title = { Text("Permiso de Ubicación Requerido") },
-            text = { Text("Para respaldar la visita técnica con coordenadas GPS es necesario autorizar la ubicación.") },
+            text = { Text("Autoriza el acceso al GPS para respaldar la visita técnica y consultar el clima de la ruta.") },
             confirmButton = {
                 Button(onClick = {
                     showLocationPermissionDialog = false
                     locationPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
                     )
-                }) {
-                    Text("Solicitar Permiso")
-                }
+                }) { Text("Solicitar Permiso") }
             },
             dismissButton = {
-                TextButton(onClick = { showLocationPermissionDialog = false }) {
-                    Text("Cancelar")
-                }
+                TextButton(onClick = { showLocationPermissionDialog = false }) { Text("Cancelar") }
             }
         )
     }
-}
-
-private fun crearUriTemporalFoto(context: Context): Uri {
-    val archivoTemp = File.createTempFile("comprobante_teqruta_", ".jpg", context.cacheDir).apply {
-        createNewFile()
-        deleteOnExit()
-    }
-    return FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.fileprovider",
-        archivoTemp
-    )
 }

@@ -1,8 +1,8 @@
 package com.example.teqruta.ui.screen
 
-import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,174 +13,286 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import coil.compose.AsyncImage
+import com.example.teqruta.model.Validadores
+import com.example.teqruta.navigation.Screen
+import com.example.teqruta.ui.theme.NaranjaOffline
+import com.example.teqruta.ui.theme.RojoAlerta
+import com.example.teqruta.ui.theme.VerdeOk
 import com.example.teqruta.viewmodel.TeqRutaViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistorialTrasladosScreen(
     navController: NavController,
     viewModel: TeqRutaViewModel
 ) {
-    val traslados by viewModel.traslados.collectAsState()
-    val loginState by viewModel.loginState.collectAsState()
-    val mostrarMensaje by viewModel.mostrarMensaje.collectAsState()
-    val textoMensaje by viewModel.textoMensaje.collectAsState()
+    val traslados by viewModel.traslados.collectAsStateWithLifecycle()
+    val loginState by viewModel.loginState.collectAsStateWithLifecycle()
+    val sincronizando by viewModel.sincronizando.collectAsStateWithLifecycle()
+
+    var busqueda by remember { mutableStateOf("") }
+    var filtroActivo by remember { mutableStateOf("Todos") }
 
     val puedeValidar = loginState.perfil == "Jefe Técnico" || loginState.perfil == "Admin / Finanzas"
+    val filtros = listOf("Todos", "Pendiente", "Validado", "Observado", "Desviación", "Offline")
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Traslados y Revisión",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            TextButton(onClick = { navController.popBackStack() }) {
-                Text("← Menú")
+    val filtrados = remember(traslados, busqueda, filtroActivo) {
+        traslados.filter { viaje ->
+            val coincideTexto = busqueda.isBlank() ||
+                viaje.destino.contains(busqueda, ignoreCase = true) ||
+                viaje.ciudad.contains(busqueda, ignoreCase = true) ||
+                viaje.tecnico.contains(busqueda, ignoreCase = true)
+
+            val coincideFiltro = when (filtroActivo) {
+                "Pendiente" -> viaje.estadoValidacion == "Pendiente"
+                "Validado" -> viaje.estadoValidacion == "Validado"
+                "Observado" -> viaje.estadoValidacion == "Observado"
+                "Desviación" -> viaje.tieneDesviacion
+                "Offline" -> !viaje.sincronizado
+                else -> true
             }
+            coincideTexto && coincideFiltro
         }
+    }
 
-        Text(
-            text = if (puedeValidar) "Modo ${loginState.perfil}: Puede validar u observar traslados del equipo."
-            else "Modo Técnico: Visualización de traslados registrados (cambie a Jefe Técnico en el menú para validar).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text("Traslados y Revisión")
+                    Text(
+                        text = if (puedeValidar) "Perfil ${loginState.perfil}: auditoría habilitada"
+                        else "Perfil Técnico (toca un viaje para ver detalle)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            actions = {
+                IconButton(onClick = { viewModel.sincronizarAhora() }, enabled = !sincronizando) {
+                    if (sincronizando) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.CloudSync, contentDescription = "Sincronizar con Spring Boot")
+                    }
+                }
+            }
         )
 
-        AnimatedVisibility(visible = mostrarMensaje) {
-            Text(
-                text = textoMensaje,
-                color = Color(0xFF2E7D32),
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(traslados, key = { it.id }) { viaje ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+            OutlinedTextField(
+                value = busqueda,
+                onValueChange = { busqueda = it },
+                placeholder = { Text("Buscar por clínica, ciudad o técnico...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                filtros.forEach { filtro ->
+                    FilterChip(
+                        selected = filtroActivo == filtro,
+                        onClick = { filtroActivo = filtro },
+                        label = { Text(filtro) }
+                    )
+                }
+            }
+
+            if (filtrados.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No hay traslados que coincidan con el filtro seleccionado.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filtrados, key = { it.id }) { viaje ->
+                        ElevatedCard(
+                            onClick = {
+                                navController.navigate(Screen.DetalleTraslado.crearRuta(viaje.id))
+                            },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "${viaje.destino} (${viaje.ciudad})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (viaje.sincronizado) "Sincronizado" else "Offline",
-                                color = if (viaje.sincronizado) Color(0xFF2E7D32) else Color(0xFFEF6C00),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Text("Técnico: ${viaje.tecnico} · Horario: ${viaje.horaInicio} - ${viaje.horaFin}")
-                        Text("Vehículo: ${viaje.vehiculo} (${viaje.tipoVehiculo})")
-                        Text("Distancia: Declarada ${viaje.kmDeclarados} km vs Oficial ${viaje.kmOficiales} km")
-
-                        if (viaje.tieneDesviacion) {
-                            val diferencia = viaje.kmDeclarados - viaje.kmOficiales
-                            Text(
-                                text = "⚠️ Desviación detectada: +$diferencia km sobre el tramo oficial",
-                                color = Color(0xFFB71C1C),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            Text(
-                                text = "✓ Trayecto dentro del rango oficial",
-                                color = Color(0xFF2E7D32)
-                            )
-                        }
-
-                        Text(
-                            text = "Combustible: $${viaje.costoCombustible} (Tarifa $${viaje.tarifaCombustible}/L) + Peaje: $${viaje.peaje}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "Costo Total Auditable: $${viaje.costoTotal}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
-                        Text(
-                            text = "GPS: ${viaje.ubicacionGps}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-
-                        if (viaje.fotoUri.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            AsyncImage(
-                                model = Uri.parse(viaje.fotoUri),
-                                contentDescription = "Comprobante adjunto",
-                                modifier = Modifier
-                                    .size(90.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-
-                        Text(
-                            text = "Estado Jefatura: ${viaje.estadoValidacion}",
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        if (puedeValidar) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Button(
-                                    onClick = { viewModel.actualizarValidacionTraslado(viaje.id, "Validado") },
-                                    modifier = Modifier.weight(1f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Validar")
+                                    Text(
+                                        text = "${viaje.destino} (${viaje.ciudad})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Ver detalle",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = { viewModel.actualizarValidacionTraslado(viaje.id, "Observado") },
-                                    modifier = Modifier.weight(1f)
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Observar")
+                                    // Badge Sincronización
+                                    val syncColor = if (viaje.sincronizado) VerdeOk else NaranjaOffline
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = syncColor.copy(alpha = 0.14f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (viaje.sincronizado) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                                                contentDescription = null,
+                                                tint = syncColor,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (viaje.sincronizado) "Sincronizado" else "Pendiente Offline",
+                                                color = syncColor,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+
+                                    // Badge Estado Jefatura
+                                    val estColor = when (viaje.estadoValidacion) {
+                                        "Validado" -> VerdeOk
+                                        "Observado" -> RojoAlerta
+                                        else -> NaranjaOffline
+                                    }
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = estColor.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = viaje.estadoValidacion,
+                                            color = estColor,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "${viaje.tecnico} · ${viaje.horaInicio}–${viaje.horaFin} · ${viaje.vehiculo}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (viaje.tieneDesviacion) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = if (viaje.tieneDesviacion) RojoAlerta else VerdeOk,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "${viaje.kmDeclarados} km (Oficial ${viaje.kmOficiales} km)",
+                                            color = if (viaje.tieneDesviacion) RojoAlerta else VerdeOk,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    Text(
+                                        text = Validadores.formatearClp(viaje.costoTotal),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                if (puedeValidar) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { viewModel.actualizarValidacionTraslado(viaje.id, "Validado", viaje.observacionJefatura) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Validar") }
+                                        OutlinedButton(
+                                            onClick = { viewModel.actualizarValidacionTraslado(viaje.id, "Observado", viaje.observacionJefatura) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Observar") }
+                                    }
                                 }
                             }
                         }
                     }
+                    item { Spacer(Modifier.height(8.dp)) }
                 }
             }
         }
