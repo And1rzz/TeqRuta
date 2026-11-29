@@ -83,7 +83,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // Red y Consumo de APIs Externas + Microservicios Spring Boot (Retrofit + OkHttp + Gson)
+    // Red y Consumo de APIs Externas + Microservicios Spring Boot (Guía 14: Retrofit + Gson)
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
@@ -93,7 +93,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.play.services.location)
 
-    // Compose y Material 3 + Íconos Extendidos
+    // Compose, Material 3, Íconos y Adaptabilidad WindowSizeClass (Guías 8 y 9)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -102,15 +102,27 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.windowsize)
     implementation(libs.androidx.compose.material.icons.extended)
 
-    // Pruebas Unitarias e Instrumentadas
-    testImplementation(libs.junit)
+    // Testing Híbrido Duoc UC (Guía 15): Kotest + JUnit 5 + MockK + Coroutines Test
+    testImplementation(libs.kotest.runner.junit5)
+    testImplementation(libs.kotest.assertions.core)
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // Pruebas de UI con Compose Test (Guía 15)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Obligatorio para ejecutar Kotest y JUnit 5 (Guía 15 DSY1105)
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }

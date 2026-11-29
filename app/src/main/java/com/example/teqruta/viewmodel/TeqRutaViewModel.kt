@@ -18,6 +18,8 @@ import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.TrasladoUiState
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.model.Vehiculo
+import com.example.teqruta.navigation.NavigationEvent
+import com.example.teqruta.navigation.Screen
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -56,6 +58,42 @@ class TeqRutaViewModel(
     // Eventos efímeros para SnackbarHost (evita solapamiento de mensajes)
     private val _eventosSnackbar = MutableSharedFlow<String>(extraBufferCapacity = 5)
     val eventosSnackbar: SharedFlow<String> = _eventosSnackbar.asSharedFlow()
+
+    // Eventos centralizados de navegación (Guía 10 DSY1105)
+    private val _navigationEvents = MutableSharedFlow<NavigationEvent>(extraBufferCapacity = 5)
+    val navigationEvents: SharedFlow<NavigationEvent> = _navigationEvents.asSharedFlow()
+
+    fun navigateTo(
+        screen: Screen,
+        popUpToRoute: Screen? = null,
+        inclusive: Boolean = false,
+        singleTop: Boolean = true,
+        restoreState: Boolean = false
+    ) {
+        viewModelScope.launch {
+            _navigationEvents.emit(
+                NavigationEvent.NavigateTo(
+                    route = screen,
+                    popUpToRoute = popUpToRoute,
+                    inclusive = inclusive,
+                    singleTop = singleTop,
+                    restoreState = restoreState
+                )
+            )
+        }
+    }
+
+    fun navigateBack() {
+        viewModelScope.launch {
+            _navigationEvents.emit(NavigationEvent.PopBackStack)
+        }
+    }
+
+    fun navigateUp() {
+        viewModelScope.launch {
+            _navigationEvents.emit(NavigationEvent.NavigateUp)
+        }
+    }
 
     // Flujos reactivos desde Room y DataStore
     val traslados: StateFlow<List<Traslado>> = repository.observarTraslados()

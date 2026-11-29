@@ -107,12 +107,17 @@ Construido en **Java 21 + Spring Boot 3.4.3 + Spring Data JPA + Jakarta Validati
 
 ---
 
-## 5. Estrategia de Pruebas Unitarias
+## 5. Estrategia de Pruebas Unitarias y de UI (Testing Híbrido — Guía 15 DSY1105)
 
-### Android (`app/src/test/java/com/example/teqruta/`)
-- `ExampleUnitTest`: cálculos de combustible (casos normales y bordes), detección exacta del umbral de 20% de desviación, porcentaje de exceso y serialización offline.
-- `ValidadoresTest`: pruebas de regex de correo, orden cronológico de horarios, validación completa de formularios de login, traslado, destinos, tarifa y traducción de códigos meteorológicos WMO.
-- `TeqRutaViewModelTest`: pruebas de integración de ViewModel con corrutinas (`StandardTestDispatcher` + `FakeTeqRutaRepository`): carga inicial, autenticación, flujo offline -> reconexión -> sincronización batch, consulta de API externa + indexación de tarifa y validación de Jefatura.
+### Android Unit Tests (`app/src/test/java/com/example/teqruta/`) — JUnit 5 + Kotest + MockK
+Configurado con `useJUnitPlatform()` en `app/build.gradle.kts`:
+- `ExampleUnitTest` (**JUnit 5**): cálculos de combustible (casos normales y bordes), detección exacta del umbral de 20% de desviación, porcentaje de exceso y serialización offline.
+- `ValidadoresTest` (**JUnit 5**): pruebas de regex de correo, orden cronológico de horarios, validación completa de formularios de login, traslado, destinos, tarifa y traducción de códigos meteorológicos WMO.
+- `TeqRutaRepositoryTest` (**Kotest `StringSpec` + MockK**): pruebas de `TeqRutaRepositoryImpl` mockeando `MindicadorApiService`, `OpenMeteoApiService`, DAOs de Room y DataStore (consumo en vivo, fallback a caché y persistencia offline).
+- `TeqRutaViewModelTest` (**Kotest `StringSpec` + MockK + `kotlinx-coroutines-test`**): carga inicial, autenticación, registro con detección de desviación, sincronización batch e indexación de tarifa con API externa.
+
+### Android Compose UI Tests (`app/src/androidTest/java/com/example/teqruta/`)
+- `TeqRutaUiTest` (**Compose UI Test** con `createAndroidComposeRule<ComponentActivity>()`): valida renderizado y errores de validación en `LoginScreen`, y despliegue del consolidado financiero en `ResumenCostosScreen`.
 
 ### Microservicios Spring Boot (`backend/*/src/test/`)
 - `UsuarioServiceTest` (`ms-usuarios`): login exitoso con actualización de perfil y rechazo HTTP `401 Unauthorized` ante contraseña incorrecta.

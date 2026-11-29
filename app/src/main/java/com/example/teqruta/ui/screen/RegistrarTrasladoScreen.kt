@@ -69,6 +69,7 @@ import coil.compose.AsyncImage
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.navigation.Screen
+import com.example.teqruta.ui.components.ImagenInteligente
 import com.example.teqruta.ui.theme.NaranjaOffline
 import com.example.teqruta.ui.theme.RojoAlerta
 import com.example.teqruta.ui.theme.VerdeOk
@@ -424,29 +425,17 @@ fun RegistrarTrasladoScreen(
                         Text("Capturar GPS Actual + Clima")
                     }
 
-                    Card(
-                        modifier = Modifier
-                            .size(165.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (form.fotoUri.isNotBlank()) {
-                                AsyncImage(
-                                    model = Uri.parse(form.fotoUri),
-                                    contentDescription = "Comprobante de peaje o tablero",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Text(
-                                    text = "Sin comprobante adjunto",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+                    // Componente reutilizable ImagenInteligente (Guía 13 DSY1105)
+                    ImagenInteligente(
+                        imagenUri = form.fotoUri,
+                        contentDescription = "Comprobante de peaje o tablero",
+                        size = 156.dp
+                    )
+                    Text(
+                        text = if (form.fotoUri.isNotBlank()) "Comprobante guardado localmente" else "Sin comprobante adjunto",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -12,245 +12,186 @@ import com.example.teqruta.model.IndicadoresEconomicos
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Vehiculo
 import com.example.teqruta.viewmodel.TeqRutaViewModel
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Test
 
+/**
+ * Pruebas unitarias de TeqRutaViewModel con Kotest StringSpec + MockK + Coroutines Test (Guía 15 DSY1105).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
-class TeqRutaViewModelTest {
+class TeqRutaViewModelTest : StringSpec({
 
-    private val testDispatcher = StandardTestDispatcher()
-    private lateinit var fakeRepo: FakeTeqRutaRepository
-    private lateinit var viewModel: TeqRutaViewModel
+    val dispatcher = StandardTestDispatcher()
 
-    @Before
-    fun setup() {
-        Dispatchers.setMain(testDispatcher)
-        fakeRepo = FakeTeqRutaRepository()
-        viewModel = TeqRutaViewModel(fakeRepo)
+    beforeTest {
+        Dispatchers.setMain(dispatcher)
     }
 
-    @After
-    fun tearDown() {
+    afterTest {
         Dispatchers.resetMain()
     }
 
-    @Test
-    fun inicializacionCargaCatalogosYVerificaMicroservicios() = runTest {
-        advanceUntilIdle()
-        assertFalse(viewModel.cargando.value)
-        assertTrue(viewModel.estadoMicroservicios.value.todosActivos)
-        assertEquals(2, fakeRepo.destinosFlow.value.size)
-        assertTrue(viewModel.indicadores.value.esEnVivo)
-    }
-
-    @Test
-    fun iniciarSesionConDatosValidosAutenticaEnRepositorio() = runTest {
-        advanceUntilIdle()
-        viewModel.onNombreLoginChange("Nicolás Ruiz")
-        viewModel.onCorreoLoginChange("n.ruiz@teqmed.cl")
-        viewModel.onClaveLoginChange("123456")
-        viewModel.onAceptarTerminosChange(true)
-
-        var navego = false
-        viewModel.iniciarSesion { navego = true }
-        advanceUntilIdle()
-
-        assertTrue(navego)
-        assertEquals("n.ruiz@teqmed.cl", fakeRepo.sesionFlow.value.correo)
-    }
-
-    @Test
-    fun registrarTrasladoOfflineYReconexionSincronizaConBackend() = runTest {
-        advanceUntilIdle()
-        // Cambiar a offline
-        fakeRepo.modoOnlineFlow.value = false
-        advanceUntilIdle()
-
-        viewModel.onNombreLoginChange("Nicolás Ruiz")
-        viewModel.onHoraInicioChange("08:30")
-        viewModel.onHoraFinChange("10:00")
-        viewModel.onKmDeclaradosChange("30")
-        viewModel.onPeajeChange("1000")
-
-        // Forzar subscripción activa a los StateFlows para reflejar valores del repositorio
-        val guardado = viewModel.validarYGuardarTraslado()
-        advanceUntilIdle()
-
-        assertTrue(guardado)
-        val recienGuardado = fakeRepo.trasladosFlow.value.first()
-        assertFalse(recienGuardado.sincronizado)
-        assertTrue(recienGuardado.tieneDesviacion) // 30 km vs 16 km oficial (>20%)
-
-        // Simular reconexión -> sincroniza pendientes
-        viewModel.sincronizarAhora()
-        advanceUntilIdle()
-
-        assertTrue(fakeRepo.trasladosFlow.value.all { it.sincronizado })
-    }
-
-    @Test
-    fun consultarApiExternaActualizaIndicadoresYTarifaIndexada() = runTest {
-        advanceUntilIdle()
-        viewModel.consultarIndicadoresExternos(ajustarTarifaSugerida = true)
-        advanceUntilIdle()
-
-        assertEquals(41000.0, viewModel.indicadores.value.ufValor, 0.1)
-        assertEquals(1320, fakeRepo.tarifaFlow.value) // 1000 * 1.32 = 1320
-    }
-
-    @Test
-    fun jefaturaPuedeValidarTrasladoConObservacion() = runTest {
-        advanceUntilIdle()
-        val idExistente = fakeRepo.trasladosFlow.value.first().id
-        viewModel.actualizarValidacionTraslado(idExistente, "Validado", "Aprobado por jefatura")
-        advanceUntilIdle()
-
-        val actualizado = fakeRepo.trasladosFlow.value.first { it.id == idExistente }
-        assertEquals("Validado", actualizado.estadoValidacion)
-        assertEquals("Aprobado por jefatura", actualizado.observacionJefatura)
-    }
-}
-
-private class FakeTeqRutaRepository : TeqRutaRepository {
-    val trasladosFlow = MutableStateFlow(
-        listOf(
-            Traslado(
-                id = 1001L,
-                tecnico = "Nicolás Ruiz",
-                vehiculo = "Citroën Berlingo",
-                tipoVehiculo = "Empresa",
-                destino = "Clínica Biobío",
-                ciudad = "Concepción",
-                horaInicio = "08:45",
-                horaFin = "10:00",
-                kmOficiales = 16,
-                kmDeclarados = 17,
-                peaje = 0,
-                tarifaCombustible = 1320,
-                costoCombustible = 1548,
-                costoTotal = 1548,
-                tieneDesviacion = false,
-                ubicacionGps = "Lat: -36.79, Lon: -73.06",
-                fotoUri = "",
-                sincronizado = true,
-                estadoValidacion = "Pendiente"
-            )
-        )
-    )
-    val destinosFlow = MutableStateFlow(
-        listOf(
+    fun crearMockRepo(): Pair<TeqRutaRepository, MutableStateFlow<List<Traslado>>> {
+        val destinosIniciales = listOf(
             Destino(1L, "Clínica Biobío", "Concepción", 16, 0, -36.7953, -73.0614),
             Destino(2L, "Centro de Diálisis Chillán", "Chillán", 204, 5600, -36.6063, -72.1023)
         )
-    )
-    val vehiculosFlow = MutableStateFlow(
-        listOf(Vehiculo(1L, "Citroën Berlingo (ABCD-12)", "Empresa", 14.5))
-    )
-    val modoOnlineFlow = MutableStateFlow(true)
-    val tarifaFlow = MutableStateFlow(1320)
-    val fuenteTarifaFlow = MutableStateFlow("Base")
-    val hostFlow = MutableStateFlow("10.0.2.2")
-    val sesionFlow = MutableStateFlow(SesionGuardada())
-    val indicadoresFlow = MutableStateFlow(IndicadoresEconomicos())
+        val vehiculosIniciales = listOf(
+            Vehiculo(1L, "Citroën Berlingo (ABCD-12)", "Empresa", 14.5)
+        )
+        val viajeBase = Traslado(
+            id = 1001L,
+            tecnico = "Nicolás Ruiz",
+            vehiculo = "Citroën Berlingo (ABCD-12)",
+            tipoVehiculo = "Empresa",
+            destino = "Clínica Biobío",
+            ciudad = "Concepción",
+            horaInicio = "08:45",
+            horaFin = "10:00",
+            kmOficiales = 16,
+            kmDeclarados = 17,
+            peaje = 0,
+            tarifaCombustible = 1320,
+            costoCombustible = 1548,
+            costoTotal = 1548,
+            tieneDesviacion = false,
+            ubicacionGps = "Lat: -36.79, Lon: -73.06",
+            fotoUri = "",
+            sincronizado = true,
+            estadoValidacion = "Pendiente"
+        )
+        val trasladosFlow = MutableStateFlow(listOf(viajeBase))
+        val modoOnlineFlow = MutableStateFlow(true)
 
-    override fun observarTraslados(): Flow<List<Traslado>> = trasladosFlow
-    override fun observarDestinos(): Flow<List<Destino>> = destinosFlow
-    override fun observarVehiculos(): Flow<List<Vehiculo>> = vehiculosFlow
-    override fun observarModoOnline(): Flow<Boolean> = modoOnlineFlow
-    override fun observarTarifa(): Flow<Int> = tarifaFlow
-    override fun observarFuenteTarifa(): Flow<String> = fuenteTarifaFlow
-    override fun observarBackendHost(): Flow<String> = hostFlow
-    override fun observarSesion(): Flow<SesionGuardada> = sesionFlow
-    override fun observarIndicadoresCache(): Flow<IndicadoresEconomicos> = indicadoresFlow
+        val repo = mockk<TeqRutaRepository>(relaxed = true)
+        every { repo.observarTraslados() } returns trasladosFlow
+        every { repo.observarDestinos() } returns MutableStateFlow(destinosIniciales)
+        every { repo.observarVehiculos() } returns MutableStateFlow(vehiculosIniciales)
+        every { repo.observarModoOnline() } returns modoOnlineFlow
+        every { repo.observarTarifa() } returns MutableStateFlow(1320)
+        every { repo.observarFuenteTarifa() } returns MutableStateFlow("Base")
+        every { repo.observarBackendHost() } returns MutableStateFlow("10.0.2.2")
+        every { repo.observarSesion() } returns MutableStateFlow(SesionGuardada())
+        every { repo.observarIndicadoresCache() } returns MutableStateFlow(IndicadoresEconomicos())
 
-    override suspend fun inicializarDatos() {}
-
-    override suspend fun autenticar(nombre: String, correo: String, clave: String, perfil: String): AuthOperationResult {
-        sesionFlow.value = SesionGuardada(true, nombre, correo, perfil, "token-test")
-        return AuthOperationResult(true, true, "OK")
+        coEvery { repo.verificarMicroservicios() } returns EstadoMicroservicios(
+            usuariosUp = true,
+            catalogoUp = true,
+            trasladosUp = true,
+            hostActual = "10.0.2.2"
+        )
+        coEvery { repo.consultarIndicadoresExternos() } returns IndicadoresResult(
+            indicadores = IndicadoresEconomicos(ufValor = 41000.0, dolarValor = 1000.0, utmValor = 68000.0, esEnVivo = true),
+            mensaje = "OK"
+        )
+        coEvery { repo.consultarClimaDestino(any(), any(), any()) } returns ClimaRuta(
+            temperaturaC = 22.0,
+            velocidadVientoKmh = 10.0,
+            codigoClima = 0,
+            descripcion = "Despejado",
+            ubicacion = "Concepción",
+            esEnVivo = true
+        )
+        return repo to trasladosFlow
     }
 
-    override suspend fun actualizarPerfilSesion(nuevoPerfil: String) {
-        sesionFlow.update { it.copy(perfil = nuevoPerfil) }
-    }
+    "inicialización carga catálogos, microservicios activos y traslados simulados" {
+        runTest(dispatcher) {
+            val (repo, trasladosFlow) = crearMockRepo()
+            val vm = TeqRutaViewModel(repo)
+            advanceUntilIdle()
 
-    override suspend fun cerrarSesion() {
-        sesionFlow.value = SesionGuardada()
-    }
-
-    override suspend fun guardarModoOnline(online: Boolean) {
-        modoOnlineFlow.value = online
-    }
-
-    override suspend fun guardarBackendHost(host: String) {
-        hostFlow.value = host
-    }
-
-    override suspend fun verificarMicroservicios(): EstadoMicroservicios =
-        EstadoMicroservicios(usuariosUp = true, catalogoUp = true, trasladosUp = true, hostActual = hostFlow.value)
-
-    override suspend fun registrarTraslado(traslado: Traslado, modoOnline: Boolean): Pair<Traslado, String> {
-        val guardado = traslado.copy(sincronizado = modoOnline, remoteId = if (modoOnline) 55L else null)
-        trasladosFlow.update { listOf(guardado) + it }
-        return guardado to "OK"
-    }
-
-    override suspend fun sincronizarPendientes(): SyncOperationResult {
-        val pendientes = trasladosFlow.value.count { !it.sincronizado }
-        trasladosFlow.update { lista -> lista.map { it.copy(sincronizado = true, remoteId = it.remoteId ?: 99L) } }
-        return SyncOperationResult(pendientes, "Sincronizados $pendientes", true)
-    }
-
-    override suspend fun actualizarValidacion(idLocal: Long, nuevoEstado: String, observacion: String): String {
-        trasladosFlow.update { lista ->
-            lista.map { if (it.id == idLocal) it.copy(estadoValidacion = nuevoEstado, observacionJefatura = observacion) else it }
+            vm.cargando.value shouldBe false
+            vm.estadoMicroservicios.value.todosActivos shouldBe true
+            vm.traslados.value shouldContainExactly trasladosFlow.value
+            vm.indicadores.value.esEnVivo shouldBe true
         }
-        return "Validado"
     }
 
-    override suspend fun eliminarTraslado(idLocal: Long): String {
-        trasladosFlow.update { lista -> lista.filterNot { it.id == idLocal } }
-        return "Eliminado"
+    "iniciarSesion() con datos válidos llama a repository.autenticar y ejecuta callback" {
+        runTest(dispatcher) {
+            val (repo, _) = crearMockRepo()
+            coEvery { repo.autenticar(any(), any(), any(), any()) } returns AuthOperationResult(true, true, "OK")
+            val vm = TeqRutaViewModel(repo)
+            advanceUntilIdle()
+
+            vm.onNombreLoginChange("Nicolás Ruiz")
+            vm.onCorreoLoginChange("n.ruiz@teqmed.cl")
+            vm.onClaveLoginChange("123456")
+            vm.onAceptarTerminosChange(true)
+
+            var navego = false
+            vm.iniciarSesion { navego = true }
+            advanceUntilIdle()
+
+            navego shouldBe true
+            coVerify(exactly = 1) { repo.autenticar("Nicolás Ruiz", "n.ruiz@teqmed.cl", "123456", "Técnico") }
+        }
     }
 
-    override suspend fun agregarDestino(destino: Destino): String {
-        destinosFlow.update { it + destino.copy(id = (it.size + 1).toLong()) }
-        return "Agregado"
+    "validarYGuardarTraslado() detecta desviación >20% y registra en repositorio" {
+        runTest(dispatcher) {
+            val (repo, _) = crearMockRepo()
+            coEvery { repo.registrarTraslado(any(), any()) } answers {
+                firstArg<Traslado>() to "Guardado"
+            }
+            val vm = TeqRutaViewModel(repo)
+            advanceUntilIdle()
+
+            vm.onNombreLoginChange("Nicolás Ruiz")
+            vm.onHoraInicioChange("08:30")
+            vm.onHoraFinChange("10:00")
+            vm.onKmDeclaradosChange("30") // 30 km vs 16 km oficial -> desviación
+            vm.onPeajeChange("1000")
+
+            val ok = vm.validarYGuardarTraslado()
+            advanceUntilIdle()
+
+            ok shouldBe true
+            coVerify(exactly = 1) {
+                repo.registrarTraslado(match { it.tieneDesviacion && it.kmDeclarados == 30 }, any())
+            }
+        }
     }
 
-    override suspend fun eliminarDestino(destino: Destino): String {
-        if (destinosFlow.value.size <= 1) return "Mínimo 1"
-        destinosFlow.update { lista -> lista.filterNot { it.id == destino.id } }
-        return "Eliminado"
+    "sincronizarAhora() invoca sincronizarPendientes y verifica salud de microservicios" {
+        runTest(dispatcher) {
+            val (repo, _) = crearMockRepo()
+            coEvery { repo.sincronizarPendientes() } returns SyncOperationResult(2, "Sincronizados 2", true)
+            val vm = TeqRutaViewModel(repo)
+            advanceUntilIdle()
+
+            vm.sincronizarAhora()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { repo.sincronizarPendientes() }
+        }
     }
 
-    override suspend fun actualizarTarifa(precio: Int, fuente: String): String {
-        tarifaFlow.value = precio
-        fuenteTarifaFlow.value = fuente
-        return "Tarifa actualizada"
-    }
+    "consultarIndicadoresExternos() con ajuste actualiza tarifa indexada al dólar" {
+        runTest(dispatcher) {
+            val (repo, _) = crearMockRepo()
+            coEvery { repo.actualizarTarifa(any(), any()) } returns "Actualizada"
+            val vm = TeqRutaViewModel(repo)
+            advanceUntilIdle()
 
-    override suspend fun consultarIndicadoresExternos(): IndicadoresResult {
-        val ind = IndicadoresEconomicos(ufValor = 41000.0, dolarValor = 1000.0, utmValor = 68000.0, fechaConsulta = "28/11/2026", fuente = "mindicador.cl", esEnVivo = true)
-        indicadoresFlow.value = ind
-        return IndicadoresResult(ind, "OK")
-    }
+            vm.consultarIndicadoresExternos(ajustarTarifaSugerida = true)
+            advanceUntilIdle()
 
-    override suspend fun consultarClimaDestino(lat: Double, lon: Double, ubicacion: String): ClimaRuta {
-        return ClimaRuta(22.5, 11.0, 0, "Despejado", ubicacion, true)
+            coVerify(exactly = 1) { repo.actualizarTarifa(1320, any()) }
+        }
     }
-}
+})

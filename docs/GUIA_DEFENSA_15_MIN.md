@@ -68,6 +68,9 @@
 | Cambiar validación de longitud de contraseña o rango de tarifa | `app/.../model/Validadores.kt` (`validarLogin`, `validarTarifa`). |
 | Agregar un nuevo destino o vehículo inicial | `app/.../data/repository/TeqRutaRepository.kt` (`destinosIniciales`) y `backend/ms-catalogo/.../DataSeeder.java`. |
 | Explicar cómo funciona la persistencia local | `app/.../data/local/TeqRutaDatabase.kt` + `TeqRutaDaos.kt` (Room) y `data/TeqRutaDataStore.kt` (DataStore). |
+| Explicar adaptabilidad (Guía 9) y navegación (Guía 10) | `ui/utils/WindowSizeUtils.kt`, `navigation/Screen.kt`, `navigation/NavigationEvent.kt` y `AppNavigation.kt` (`NavigationBar` vs `NavigationRail` + `ModalNavigationDrawer`). |
+| Explicar el componente de cámara (Guía 13) | `ui/components/ImagenInteligente.kt` y `util/PhotoStorage.kt`. |
+| Explicar testing híbrido (Guía 15) | `src/test/.../TeqRutaRepositoryTest.kt` y `TeqRutaViewModelTest.kt` (Kotest + MockK + JUnit 5) y `src/androidTest/.../TeqRutaUiTest.kt` (Compose UI Test). |
 | Explicar cómo se conecta Android con Spring Boot | `app/.../data/remote/RetrofitProvider.kt` + `BackendApiServices.kt` + `TeqRutaRepositoryImpl.kt`. |
 | Explicar cómo se consume una API externa | `app/.../data/remote/ExternalApiServices.kt` (`mindicador.cl` y `Open-Meteo`). |
 | Explicar la firma del APK | `app/build.gradle.kts` (`signingConfigs`), `app/proguard-rules.pro` y `keystore.properties.example`. |

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -49,7 +50,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +76,9 @@ import com.example.teqruta.viewmodel.TeqRutaViewModel
 @Composable
 fun MenuPrincipalScreen(
     navController: NavController,
-    viewModel: TeqRutaViewModel
+    viewModel: TeqRutaViewModel,
+    widthSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact,
+    onAbrirMenuLateral: () -> Unit = {}
 ) {
     val cargando by viewModel.cargando.collectAsStateWithLifecycle()
     val modoOnline by viewModel.modoOnline.collectAsStateWithLifecycle()
@@ -106,6 +111,12 @@ fun MenuPrincipalScreen(
         label = "colorConexion"
     )
 
+    // Estado derivado según Guía 12 (Animaciones y Estados)
+    val textoBotonConexion by remember(modoOnline) {
+        derivedStateOf { if (modoOnline) "En Línea" else "Offline" }
+    }
+    val esExpandida = widthSizeClass != WindowWidthSizeClass.Compact
+
     val pendientesOffline = traslados.count { !it.sincronizado }
     val conDesviacion = traslados.count { it.tieneDesviacion && it.estadoValidacion == "Pendiente" }
     val gastoTotal = traslados.sumOf { it.costoTotal }
@@ -118,6 +129,11 @@ fun MenuPrincipalScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
+            navigationIcon = {
+                IconButton(onClick = onAbrirMenuLateral) {
+                    Icon(Icons.Rounded.Menu, contentDescription = "Abrir menú lateral")
+                }
+            },
             title = {
                 Column {
                     Text("TeqRuta · TEQMED SpA", style = MaterialTheme.typography.titleLarge)
@@ -237,7 +253,7 @@ fun MenuPrincipalScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (modoOnline) "En Línea" else "Offline", maxLines = 1)
+                            Text(textoBotonConexion, maxLines = 1)
                         }
 
                         OutlinedButton(
@@ -306,40 +322,85 @@ fun MenuPrincipalScreen(
                 }
             }
 
-            // Accesos rápidos a módulos
+            // Accesos rápidos adaptativos (1 columna en Compact, 2 columnas en Medium/Expanded - Guía 9)
             Text(
-                text = "Accesos Rápidos",
+                text = if (esExpandida) "Accesos Rápidos (Vista Expandida)" else "Accesos Rápidos",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
 
-            ModuloCard(
-                titulo = "Registrar Traslado en Terreno",
-                subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
-                icon = Icons.Rounded.AddRoad,
-                onClick = { navController.navigate(Screen.Registrar.route) }
-            )
+            if (esExpandida) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        ModuloCard(
+                            titulo = "Registrar Traslado en Terreno",
+                            subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
+                            icon = Icons.Rounded.AddRoad,
+                            onClick = { viewModel.navigateTo(Screen.Registrar) }
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        ModuloCard(
+                            titulo = "Historial y Auditoría de Jefatura",
+                            subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
+                            icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
+                            onClick = { viewModel.navigateTo(Screen.Historial) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        ModuloCard(
+                            titulo = "Reporte Financiero de Costos",
+                            subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
+                            icon = Icons.Rounded.Analytics,
+                            onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        ModuloCard(
+                            titulo = "Tarifas, APIs y Catastro de Clínicas",
+                            subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
+                            icon = Icons.Rounded.LocalGasStation,
+                            onClick = { viewModel.navigateTo(Screen.Tarifas) }
+                        )
+                    }
+                }
+            } else {
+                ModuloCard(
+                    titulo = "Registrar Traslado en Terreno",
+                    subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
+                    icon = Icons.Rounded.AddRoad,
+                    onClick = { viewModel.navigateTo(Screen.Registrar) }
+                )
 
-            ModuloCard(
-                titulo = "Historial y Auditoría de Jefatura",
-                subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
-                icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
-                onClick = { navController.navigate(Screen.Historial.route) }
-            )
+                ModuloCard(
+                    titulo = "Historial y Auditoría de Jefatura",
+                    subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
+                    icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
+                    onClick = { viewModel.navigateTo(Screen.Historial) }
+                )
 
-            ModuloCard(
-                titulo = "Reporte Financiero de Costos",
-                subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
-                icon = Icons.Rounded.Analytics,
-                onClick = { navController.navigate(Screen.ResumenCostos.route) }
-            )
+                ModuloCard(
+                    titulo = "Reporte Financiero de Costos",
+                    subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
+                    icon = Icons.Rounded.Analytics,
+                    onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
+                )
 
-            ModuloCard(
-                titulo = "Tarifas, APIs y Catastro de Clínicas",
-                subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
-                icon = Icons.Rounded.LocalGasStation,
-                onClick = { navController.navigate(Screen.Tarifas.route) }
-            )
+                ModuloCard(
+                    titulo = "Tarifas, APIs y Catastro de Clínicas",
+                    subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
+                    icon = Icons.Rounded.LocalGasStation,
+                    onClick = { viewModel.navigateTo(Screen.Tarifas) }
+                )
+            }
 
             Spacer(Modifier.height(8.dp))
         }

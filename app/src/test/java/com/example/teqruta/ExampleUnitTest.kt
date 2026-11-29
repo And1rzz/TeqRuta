@@ -1,11 +1,11 @@
 package com.example.teqruta
 
 import com.example.teqruta.model.Traslado
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 
 class ExampleUnitTest {
 
@@ -30,7 +30,6 @@ class ExampleUnitTest {
 
     @Test
     fun deteccionDesviacion_marcaSobreVeintePorCiento() {
-        // Tramo oficial 100 km -> hasta 120 km es normal, 121+ km marca desviación
         assertFalse(Traslado.detectarDesviacion(kmDeclarados = 100, kmOficiales = 100))
         assertFalse(Traslado.detectarDesviacion(kmDeclarados = 120, kmOficiales = 100))
         assertTrue(Traslado.detectarDesviacion(kmDeclarados = 121, kmOficiales = 100))

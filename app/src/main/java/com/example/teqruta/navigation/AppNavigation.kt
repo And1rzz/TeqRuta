@@ -2,9 +2,18 @@ package com.example.teqruta.navigation
 
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddRoad
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.History
@@ -12,29 +21,44 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.teqruta.R
 import com.example.teqruta.ui.screen.DetalleTrasladoScreen
 import com.example.teqruta.ui.screen.HistorialTrasladosScreen
 import com.example.teqruta.ui.screen.LoginScreen
@@ -42,21 +66,12 @@ import com.example.teqruta.ui.screen.MenuPrincipalScreen
 import com.example.teqruta.ui.screen.RegistrarTrasladoScreen
 import com.example.teqruta.ui.screen.ResumenCostosScreen
 import com.example.teqruta.ui.screen.TarifasDestinosScreen
+import com.example.teqruta.ui.utils.obtenerWindowSizeClass
 import com.example.teqruta.viewmodel.TeqRutaViewModel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
-sealed class Screen(val route: String) {
-    data object Login : Screen("login")
-    data object Menu : Screen("menu")
-    data object Registrar : Screen("registrar_traslado")
-    data object Historial : Screen("historial")
-    data object ResumenCostos : Screen("resumen_costos")
-    data object Tarifas : Screen("tarifas")
-    data object DetalleTraslado : Screen("detalle_traslado/{trasladoId}") {
-        fun crearRuta(id: Long): String = "detalle_traslado/$id"
-    }
-}
-
-private data class BottomNavItem(
+private data class NavDestItem(
     val screen: Screen,
     val label: String,
     val icon: ImageVector
@@ -70,10 +85,19 @@ fun AppNavigation() {
         factory = TeqRutaViewModel.factory(context)
     )
 
+    // Adaptabilidad oficial con Window Size Classes (Guía 9 DSY1105)
+    val windowSizeClass = obtenerWindowSizeClass()
+    val esPantallaCompacta = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Compact
+
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
     val traslados by teqRutaViewModel.traslados.collectAsStateWithLifecycle()
+    val loginState by teqRutaViewModel.loginState.collectAsStateWithLifecycle()
     val alertasPendientes = traslados.count { !it.sincronizado || (it.tieneDesviacion && it.estadoValidacion == "Pendiente") }
 
+    // Escuchar eventos globales de Snackbar
     LaunchedEffect(Unit) {
         teqRutaViewModel.eventosSnackbar.collect { mensaje ->
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -81,93 +105,229 @@ fun AppNavigation() {
         }
     }
 
+    // Escuchar eventos centralizados de navegación emitidos por el ViewModel (Guía 10 DSY1105)
+    LaunchedEffect(Unit) {
+        teqRutaViewModel.navigationEvents.collectLatest { event ->
+            when (event) {
+                is NavigationEvent.NavigateTo -> {
+                    val destino = when (val r = event.route) {
+                        is Screen.DetalleTraslado -> r.buildRoute()
+                        else -> r.route
+                    }
+                    navController.navigate(destino) {
+                        event.popUpToRoute?.let { popRoute ->
+                            popUpTo(popRoute.route) {
+                                inclusive = event.inclusive
+                                saveState = event.restoreState
+                            }
+                        }
+                        launchSingleTop = event.singleTop
+                        restoreState = event.restoreState
+                    }
+                }
+                NavigationEvent.PopBackStack -> navController.popBackStack()
+                NavigationEvent.NavigateUp -> navController.navigateUp()
+            }
+        }
+    }
+
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val bottomItems = listOf(
-        BottomNavItem(Screen.Menu, "Inicio", Icons.Rounded.Home),
-        BottomNavItem(Screen.Registrar, "Registrar", Icons.Rounded.AddRoad),
-        BottomNavItem(Screen.Historial, "Historial", Icons.Rounded.History),
-        BottomNavItem(Screen.ResumenCostos, "Costos", Icons.Rounded.Analytics),
-        BottomNavItem(Screen.Tarifas, "Tarifas", Icons.Rounded.LocalGasStation)
+    val navItems = listOf(
+        NavDestItem(Screen.Menu, "Inicio", Icons.Rounded.Home),
+        NavDestItem(Screen.Registrar, "Registrar", Icons.Rounded.AddRoad),
+        NavDestItem(Screen.Historial, "Historial", Icons.Rounded.History),
+        NavDestItem(Screen.ResumenCostos, "Costos", Icons.Rounded.Analytics),
+        NavDestItem(Screen.Tarifas, "Tarifas", Icons.Rounded.LocalGasStation)
     )
 
-    val mostrarBottomBar = currentRoute in bottomItems.map { it.screen.route }
+    val mostrarNavegacionPrincipal = currentRoute in navItems.map { it.screen.route }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            if (mostrarBottomBar) {
-                NavigationBar {
-                    bottomItems.forEach { item ->
-                        val selected = currentRoute == item.screen.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                if (!selected) {
-                                    navController.navigate(item.screen.route) {
-                                        popUpTo(Screen.Menu.route) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = {
-                                if (item.screen == Screen.Historial && alertasPendientes > 0) {
-                                    BadgedBox(
-                                        badge = { Badge { Text(alertasPendientes.toString()) } }
-                                    ) {
-                                        Icon(item.icon, contentDescription = item.label)
-                                    }
-                                } else {
-                                    Icon(item.icon, contentDescription = item.label)
-                                }
-                            },
-                            label = { Text(item.label, maxLines = 1) }
+    // ModalNavigationDrawer lateral (Guía 10 DSY1105)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = mostrarNavegacionPrincipal,
+        drawerContent = {
+            ModalDrawerSheet {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.logo_teqmed),
+                        contentDescription = "Logo TeqRuta",
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "TeqRuta · TEQMED",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${loginState.nombre.ifBlank { "Colaborador" }} (${loginState.perfil})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+                HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+                navItems.forEach { item ->
+                    NavigationDrawerItem(
+                        label = { Text(item.label) },
+                        icon = { Icon(item.icon, contentDescription = item.label) },
+                        selected = currentRoute == item.screen.route,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            teqRutaViewModel.navigateTo(
+                                screen = item.screen,
+                                popUpToRoute = Screen.Menu,
+                                singleTop = true,
+                                restoreState = true
+                            )
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                HorizontalDivider()
+                NavigationDrawerItem(
+                    label = { Text("Cerrar Sesión") },
+                    icon = { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Cerrar Sesión") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        teqRutaViewModel.cerrarSesion {
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    },
+                    modifier = Modifier.padding(12.dp)
+                )
             }
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Screen.Login.route,
-            modifier = Modifier.padding(innerPadding),
-            enterTransition = { fadeIn() },
-            exitTransition = { fadeOut() }
-        ) {
-            composable(route = Screen.Login.route) {
-                LoginScreen(navController = navController, viewModel = teqRutaViewModel)
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                // En pantallas Compact mostramos NavigationBar inferior (Guía 9 + Guía 10)
+                if (mostrarNavegacionPrincipal && esPantallaCompacta) {
+                    NavigationBar {
+                        navItems.forEach { item ->
+                            val selected = currentRoute == item.screen.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) {
+                                        teqRutaViewModel.navigateTo(
+                                            screen = item.screen,
+                                            popUpToRoute = Screen.Menu,
+                                            singleTop = true,
+                                            restoreState = true
+                                        )
+                                    }
+                                },
+                                icon = {
+                                    if (item.screen == Screen.Historial && alertasPendientes > 0) {
+                                        BadgedBox(badge = { Badge { Text(alertasPendientes.toString()) } }) {
+                                            Icon(item.icon, contentDescription = item.label)
+                                        }
+                                    } else {
+                                        Icon(item.icon, contentDescription = item.label)
+                                    }
+                                },
+                                label = { Text(item.label, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
             }
-            composable(route = Screen.Menu.route) {
-                MenuPrincipalScreen(navController = navController, viewModel = teqRutaViewModel)
-            }
-            composable(route = Screen.Registrar.route) {
-                RegistrarTrasladoScreen(navController = navController, viewModel = teqRutaViewModel)
-            }
-            composable(route = Screen.Historial.route) {
-                HistorialTrasladosScreen(navController = navController, viewModel = teqRutaViewModel)
-            }
-            composable(route = Screen.ResumenCostos.route) {
-                ResumenCostosScreen(navController = navController, viewModel = teqRutaViewModel)
-            }
-            composable(route = Screen.Tarifas.route) {
-                TarifasDestinosScreen(navController = navController, viewModel = teqRutaViewModel)
-            }
-            composable(
-                route = Screen.DetalleTraslado.route,
-                arguments = listOf(navArgument("trasladoId") { type = NavType.LongType })
-            ) { backStackEntry ->
-                val trasladoId = backStackEntry.arguments?.getLong("trasladoId") ?: -1L
-                DetalleTrasladoScreen(
-                    trasladoId = trasladoId,
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                // En pantallas Medium / Expanded (Tablets o Horizontal) mostramos NavigationRail lateral (Guía 9)
+                if (mostrarNavegacionPrincipal && !esPantallaCompacta) {
+                    NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                        Spacer(Modifier.size(12.dp))
+                        navItems.forEach { item ->
+                            val selected = currentRoute == item.screen.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) {
+                                        teqRutaViewModel.navigateTo(
+                                            screen = item.screen,
+                                            popUpToRoute = Screen.Menu,
+                                            singleTop = true,
+                                            restoreState = true
+                                        )
+                                    }
+                                },
+                                icon = {
+                                    if (item.screen == Screen.Historial && alertasPendientes > 0) {
+                                        BadgedBox(badge = { Badge { Text(alertasPendientes.toString()) } }) {
+                                            Icon(item.icon, contentDescription = item.label)
+                                        }
+                                    } else {
+                                        Icon(item.icon, contentDescription = item.label)
+                                    }
+                                },
+                                label = { Text(item.label) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+
+                NavHost(
                     navController = navController,
-                    viewModel = teqRutaViewModel
-                )
+                    startDestination = Screen.Login.route,
+                    modifier = Modifier.weight(1f),
+                    enterTransition = { fadeIn() },
+                    exitTransition = { fadeOut() }
+                ) {
+                    composable(route = Screen.Login.route) {
+                        LoginScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(route = Screen.Menu.route) {
+                        MenuPrincipalScreen(
+                            navController = navController,
+                            viewModel = teqRutaViewModel,
+                            widthSizeClass = windowSizeClass.widthSizeClass,
+                            onAbrirMenuLateral = { scope.launch { drawerState.open() } }
+                        )
+                    }
+                    composable(route = Screen.Registrar.route) {
+                        RegistrarTrasladoScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(route = Screen.Historial.route) {
+                        HistorialTrasladosScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(route = Screen.ResumenCostos.route) {
+                        ResumenCostosScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(route = Screen.Tarifas.route) {
+                        TarifasDestinosScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(
+                        route = Screen.DetalleTraslado.ROUTE_PATTERN,
+                        arguments = listOf(navArgument("trasladoId") { type = NavType.LongType })
+                    ) { backStackEntry ->
+                        val trasladoId = backStackEntry.arguments?.getLong("trasladoId") ?: -1L
+                        DetalleTrasladoScreen(
+                            trasladoId = trasladoId,
+                            navController = navController,
+                            viewModel = teqRutaViewModel
+                        )
+                    }
+                }
             }
         }
     }

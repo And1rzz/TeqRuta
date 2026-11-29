@@ -1,6 +1,7 @@
 package com.example.teqruta.ui.screen
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Visibility
@@ -46,15 +46,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.teqruta.R
 import com.example.teqruta.navigation.Screen
+import com.example.teqruta.ui.theme.TeqRutaTheme
 import com.example.teqruta.viewmodel.TeqRutaViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,19 +100,12 @@ fun LoginScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primary
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalShipping,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .padding(12.dp)
-                            .size(30.dp)
-                    )
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.logo_teqmed),
+                    contentDescription = "Logo TeqRuta TEQMED SpA",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(56.dp)
+                )
                 Column {
                     Text(
                         text = "TeqRuta · TEQMED SpA",
@@ -302,5 +300,35 @@ fun LoginScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
+    }
+}
+
+@Preview(name = "Cabecera Compact", widthDp = 360, heightDp = 120, showBackground = true)
+@Preview(name = "Cabecera Expanded", widthDp = 840, heightDp = 120, showBackground = true)
+@Composable
+private fun TeqRutaBrandPreview() {
+    TeqRutaTheme {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.logo_teqmed),
+                    contentDescription = "Logo TeqRuta",
+                    modifier = Modifier.size(48.dp)
+                )
+                Column {
+                    Text("TeqRuta · TEQMED SpA", style = MaterialTheme.typography.titleLarge)
+                    Text("Control de Traslados en Terreno", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }

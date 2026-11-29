@@ -6,16 +6,16 @@ Aplicación móvil Android nativa (**Kotlin + Jetpack Compose + Material 3**) in
 
 ## Cumplimiento de los 10 Criterios de Evaluación (EP5 / EFT)
 
-| # | Criterio | Implementación en TeqRuta |
+| # | Criterio | Implementación en TeqRuta (Alineada a Guías 7–15 DSY1105) |
 | :-: | :--- | :--- |
-| 1 | **Diseño visual Material 3** | Tema corporativo claro/oscuro (`ui/theme`), `TopAppBar`, `NavigationBar` inferior con badges, `ElevatedCard`, `SingleChoiceSegmentedButtonRow`, `ExposedDropdownMenuBox`, `SnackbarHost` global, íconos vectoriales y formato CLP (`$13.200`). |
-| 2 | **Formularios validados** | Validaciones centralizadas en `model/Validadores.kt`: regex de email, visibilidad de contraseña, validación cronológica `HH:mm` (`horaFin > horaInicio`), rangos de kilometraje/peaje/tarifa y errores por campo al registrar destinos. |
-| 3 | **Navegación fluida** | `NavHost` con rutas tipadas (`Screen`), barra inferior persistente en módulos principales, limpieza de backstack al iniciar/cerrar sesión, transiciones animadas y paso de argumentos a `DetalleTrasladoScreen(trasladoId)`. |
-| 4 | **Gestión de estado** | Arquitectura **MVVM + Repository** (`TeqRutaViewModel` + `TeqRutaRepository`), flujos reactivos `StateFlow` recolectados con `collectAsStateWithLifecycle()` y eventos efímeros vía `SharedFlow` (`SnackbarHost`). |
+| 1 | **Diseño visual Material 3 + Adaptabilidad** | Tema corporativo claro/oscuro (`ui/theme`), logo vectorial `res/drawable/logo_teqmed.xml` (Guía 8), **`WindowSizeUtils.kt`** con `WindowSizeClass` (Guía 9: `NavigationBar` en `Compact` y `NavigationRail` + 2 columnas en `Medium`/`Expanded`), `ModalNavigationDrawer`, `TopAppBar`, `SnackbarHost` y `@Preview`. |
+| 2 | **Formularios validados** | Validaciones centralizadas en `model/Validadores.kt` (Guía 11): regex de email, visibilidad de contraseña, validación cronológica `HH:mm` (`horaFin > horaInicio`), rangos de kilometraje/peaje/tarifa y errores por campo al registrar destinos. |
+| 3 | **Navegación fluida** | `Screen` (`sealed class`), **`NavigationEvent`** (`SharedFlow` en `ViewModel`, Guía 10), `ModalNavigationDrawer` + `NavigationBar`/`NavigationRail` adaptativa y paso de argumentos a `DetalleTrasladoScreen(trasladoId)`. |
+| 4 | **Gestión de estado y recursos nativos** | Arquitectura **MVVM + Repository**, `StateFlow`, `derivedStateOf` + `animateColorAsState` + `AnimatedVisibility` (Guía 12), GPS real y componente reutilizable **`ui/components/ImagenInteligente.kt`** con Cámara/Galería + `FileProvider` (Guía 13). |
 | 5 | **Almacenamiento local** | **Room (SQLite)** para `traslados`, `destinos` y `vehiculos` + **DataStore Preferences** para sesión, tarifa, host backend, modo offline y caché de indicadores + fotos persistentes en `filesDir/comprobantes/`. |
-| 6 | **Consumo de APIs externas** | Consumo real vía **Retrofit + OkHttp** de **`https://mindicador.cl/api`** (UF, Dólar observado y UTM en vivo para reportes y tarificación) y **`https://api.open-meteo.com/v1/forecast`** (clima en tiempo real del destino o GPS). |
+| 6 | **Consumo de APIs externas** | Consumo real vía **Retrofit 2.11 + Gson + Corrutinas** (Guía 14) de **`https://mindicador.cl/api`** (UF, Dólar observado y UTM en vivo) y **`https://api.open-meteo.com/v1/forecast`** (clima en tiempo real del destino o GPS). |
 | 7 | **Conexión con microservicios Spring Boot** | 3 microservicios REST en `backend/`: **`ms-usuarios` (:8081)**, **`ms-catalogo` (:8082)** y **`ms-traslados` (:8083)** con JPA, validación, Swagger UI, soporte **H2 y MySQL (XAMPP)** y sincronización offline en lote (`POST /api/traslados/sync`). |
-| 8 | **Pruebas unitarias** | Pruebas JUnit + `kotlinx-coroutines-test` en Android (`ExampleUnitTest`, `ValidadoresTest`, `TeqRutaViewModelTest`) y pruebas JUnit 5 + Mockito en los 3 microservicios Spring Boot. |
+| 8 | **Pruebas unitarias y de UI (Testing Híbrido)** | **Kotest (`StringSpec`) + JUnit 5 (`useJUnitPlatform()`) + MockK (`mockk`/`coEvery`) + `kotlinx-coroutines-test`** en `src/test/` + **Compose UI Tests** (`createAndroidComposeRule`) en `src/androidTest/` (Guía 15) + tests JUnit 5/Mockito en Spring Boot. |
 | 9 | **Generación de APK firmado** | Firma digital `release` configurada mediante `keystore.properties` (excluido de Git), R8/ProGuard en `app/proguard-rules.pro` y APK firmado verificado con `apksigner`. |
 | 10 | **Documentación técnica** | Este `README.md`, la documentación técnica detallada en `docs/DOCUMENTACION_TECNICA.md` y la guía de defensa individual en `docs/GUIA_DEFENSA_15_MIN.md`. |
 
