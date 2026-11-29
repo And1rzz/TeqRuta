@@ -42,7 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +73,7 @@ fun LoginScreen(
     val errorGeneral by viewModel.errorLoginGeneral.collectAsStateWithLifecycle()
     val estadoMs by viewModel.estadoMicroservicios.collectAsStateWithLifecycle()
 
-    var mostrarClave by remember { mutableStateOf(false) }
+    var mostrarClave by rememberSaveable { mutableStateOf(false) }
 
     val perfiles = listOf(
         "Técnico" to "Técnico",
@@ -253,9 +253,11 @@ fun LoginScreen(
         Button(
             onClick = {
                 viewModel.iniciarSesion {
-                    navController.navigate(Screen.Menu.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
-                    }
+                    viewModel.navigateTo(
+                        screen = Screen.Menu,
+                        popUpToRoute = Screen.Login,
+                        inclusive = true
+                    )
                 }
             },
             enabled = !autenticando,

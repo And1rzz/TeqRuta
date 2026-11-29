@@ -85,7 +85,7 @@ fun DetalleTrasladoScreen(
         TopAppBar(
             title = { Text("Detalle de Traslado") },
             navigationIcon = {
-                IconButton(onClick = { navController.popBackStack() }) {
+                IconButton(onClick = { viewModel.navigateBack() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver")
                 }
             },
@@ -248,7 +248,7 @@ fun DetalleTrasladoScreen(
                 Button(onClick = {
                     showDeleteDialog = false
                     viewModel.eliminarTraslado(viaje.id) {
-                        navController.popBackStack()
+                        viewModel.navigateBack()
                     }
                 }) { Text("Eliminar") }
             },

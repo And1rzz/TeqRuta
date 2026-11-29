@@ -519,9 +519,11 @@ fun RegistrarTrasladoScreen(
             Button(
                 onClick = {
                     viewModel.validarYGuardarTraslado {
-                        navController.navigate(Screen.Historial.route) {
-                            popUpTo(Screen.Menu.route)
-                        }
+                        viewModel.navigateTo(
+                            screen = Screen.Historial,
+                            popUpToRoute = Screen.Menu,
+                            inclusive = false
+                        )
                     }
                 },
                 modifier = Modifier

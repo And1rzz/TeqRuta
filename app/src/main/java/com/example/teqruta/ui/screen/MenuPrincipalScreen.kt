@@ -1,5 +1,6 @@
 package com.example.teqruta.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -69,6 +71,7 @@ import com.example.teqruta.model.Validadores
 import com.example.teqruta.navigation.Screen
 import com.example.teqruta.ui.theme.NaranjaOffline
 import com.example.teqruta.ui.theme.RojoAlerta
+import com.example.teqruta.ui.theme.TeqRutaTheme
 import com.example.teqruta.ui.theme.VerdeOk
 import com.example.teqruta.viewmodel.TeqRutaViewModel
 
@@ -115,7 +118,16 @@ fun MenuPrincipalScreen(
     val textoBotonConexion by remember(modoOnline) {
         derivedStateOf { if (modoOnline) "En Línea" else "Offline" }
     }
-    val esExpandida = widthSizeClass != WindowWidthSizeClass.Compact
+    val etiquetaDiseno by remember(widthSizeClass) {
+        derivedStateOf {
+            when (widthSizeClass) {
+                WindowWidthSizeClass.Compact -> "Compact"
+                WindowWidthSizeClass.Medium -> "Medium"
+                WindowWidthSizeClass.Expanded -> "Expanded"
+                else -> "Compact"
+            }
+        }
+    }
 
     val pendientesOffline = traslados.count { !it.sincronizado }
     val conDesviacion = traslados.count { it.tieneDesviacion && it.estadoValidacion == "Pendiente" }
@@ -270,6 +282,20 @@ fun MenuPrincipalScreen(
                             }
                         }
                     }
+
+                    // Feedback animado de estado operativo (Guía 12 DSY1105)
+                    AnimatedVisibility(visible = !modoOnline || pendientesOffline > 0) {
+                        Text(
+                            text = if (!modoOnline) {
+                                "Modo Terreno activo: los registros se guardan en Room SQLite ($pendientesOffline pendiente(s))."
+                            } else {
+                                "Hay $pendientesOffline traslado(s) pendientes por enviar a Spring Boot."
+                            },
+                            color = NaranjaOffline,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
@@ -322,84 +348,114 @@ fun MenuPrincipalScreen(
                 }
             }
 
-            // Accesos rápidos adaptativos (1 columna en Compact, 2 columnas en Medium/Expanded - Guía 9)
+            // Accesos rápidos adaptativos según WindowSizeClass (Guía 9 DSY1105: Compact / Medium / Expanded)
             Text(
-                text = if (esExpandida) "Accesos Rápidos (Vista Expandida)" else "Accesos Rápidos",
+                text = "Accesos Rápidos · Vista $etiquetaDiseno",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
 
-            if (esExpandida) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        ModuloCard(
-                            titulo = "Registrar Traslado en Terreno",
-                            subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
-                            icon = Icons.Rounded.AddRoad,
-                            onClick = { viewModel.navigateTo(Screen.Registrar) }
-                        )
+            when (widthSizeClass) {
+                WindowWidthSizeClass.Compact -> {
+                    ModuloCard(
+                        titulo = "Registrar Traslado en Terreno",
+                        subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
+                        icon = Icons.Rounded.AddRoad,
+                        onClick = { viewModel.navigateTo(Screen.Registrar) }
+                    )
+                    ModuloCard(
+                        titulo = "Historial y Auditoría de Jefatura",
+                        subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
+                        icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
+                        onClick = { viewModel.navigateTo(Screen.Historial) }
+                    )
+                    ModuloCard(
+                        titulo = "Reporte Financiero de Costos",
+                        subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
+                        icon = Icons.Rounded.Analytics,
+                        onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
+                    )
+                    ModuloCard(
+                        titulo = "Tarifas, APIs y Catastro de Clínicas",
+                        subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
+                        icon = Icons.Rounded.LocalGasStation,
+                        onClick = { viewModel.navigateTo(Screen.Tarifas) }
+                    )
+                }
+
+                WindowWidthSizeClass.Medium -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard(
+                                titulo = "Registrar Traslado",
+                                subtitulo = "GPS real, foto y clima",
+                                icon = Icons.Rounded.AddRoad,
+                                onClick = { viewModel.navigateTo(Screen.Registrar) }
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard(
+                                titulo = "Historial y Auditoría",
+                                subtitulo = if (conDesviacion > 0) "$conDesviacion con desviación" else "Validación Jefatura",
+                                icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
+                                onClick = { viewModel.navigateTo(Screen.Historial) }
+                            )
+                        }
                     }
-                    Box(Modifier.weight(1f)) {
-                        ModuloCard(
-                            titulo = "Historial y Auditoría de Jefatura",
-                            subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
-                            icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
-                            onClick = { viewModel.navigateTo(Screen.Historial) }
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard(
+                                titulo = "Reporte de Costos",
+                                subtitulo = "CLP, UF y USD en vivo",
+                                icon = Icons.Rounded.Analytics,
+                                onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard(
+                                titulo = "Tarifas y Catastro",
+                                subtitulo = "mindicador.cl y clínicas",
+                                icon = Icons.Rounded.LocalGasStation,
+                                onClick = { viewModel.navigateTo(Screen.Tarifas) }
+                            )
+                        }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        ModuloCard(
-                            titulo = "Reporte Financiero de Costos",
-                            subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
-                            icon = Icons.Rounded.Analytics,
-                            onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
-                        )
-                    }
-                    Box(Modifier.weight(1f)) {
-                        ModuloCard(
-                            titulo = "Tarifas, APIs y Catastro de Clínicas",
-                            subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
-                            icon = Icons.Rounded.LocalGasStation,
-                            onClick = { viewModel.navigateTo(Screen.Tarifas) }
-                        )
+
+                else -> {
+                    // WindowWidthSizeClass.Expanded: grilla panorámica de 4 tarjetas lado a lado
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard("Registrar", "GPS + Foto", Icons.Rounded.AddRoad) {
+                                viewModel.navigateTo(Screen.Registrar)
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard("Historial", "Auditoría", Icons.Rounded.History) {
+                                viewModel.navigateTo(Screen.Historial)
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard("Costos", "CLP / UF", Icons.Rounded.Analytics) {
+                                viewModel.navigateTo(Screen.ResumenCostos)
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ModuloCard("Tarifas", "Catastro", Icons.Rounded.LocalGasStation) {
+                                viewModel.navigateTo(Screen.Tarifas)
+                            }
+                        }
                     }
                 }
-            } else {
-                ModuloCard(
-                    titulo = "Registrar Traslado en Terreno",
-                    subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
-                    icon = Icons.Rounded.AddRoad,
-                    onClick = { viewModel.navigateTo(Screen.Registrar) }
-                )
-
-                ModuloCard(
-                    titulo = "Historial y Auditoría de Jefatura",
-                    subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
-                    icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
-                    onClick = { viewModel.navigateTo(Screen.Historial) }
-                )
-
-                ModuloCard(
-                    titulo = "Reporte Financiero de Costos",
-                    subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
-                    icon = Icons.Rounded.Analytics,
-                    onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
-                )
-
-                ModuloCard(
-                    titulo = "Tarifas, APIs y Catastro de Clínicas",
-                    subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
-                    icon = Icons.Rounded.LocalGasStation,
-                    onClick = { viewModel.navigateTo(Screen.Tarifas) }
-                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -528,6 +584,31 @@ private fun ModuloCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Preview(name = "Compact", widthDp = 360, heightDp = 220, showBackground = true)
+@Preview(name = "Medium", widthDp = 700, heightDp = 220, showBackground = true)
+@Preview(name = "Expanded", widthDp = 1000, heightDp = 220, showBackground = true)
+@Composable
+private fun PreviewKpisYModuloAdaptativo() {
+    TeqRutaTheme {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KpiMiniCard("Viajes", "2", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                KpiMiniCard("Pend. Sync", "0", VerdeOk, Modifier.weight(1f))
+                KpiMiniCard("Desviaciones", "1", RojoAlerta, Modifier.weight(1f))
+            }
+            ModuloCard(
+                titulo = "Registrar Traslado en Terreno",
+                subtitulo = "Vista previa adaptativa Material 3",
+                icon = Icons.Rounded.AddRoad,
+                onClick = {}
+            )
         }
     }
 }

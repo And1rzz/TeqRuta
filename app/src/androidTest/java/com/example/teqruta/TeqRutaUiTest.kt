@@ -17,6 +17,7 @@ import com.example.teqruta.model.EstadoMicroservicios
 import com.example.teqruta.model.IndicadoresEconomicos
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Vehiculo
+import com.example.teqruta.ui.screen.HistorialTrasladosScreen
 import com.example.teqruta.ui.screen.LoginScreen
 import com.example.teqruta.ui.screen.ResumenCostosScreen
 import com.example.teqruta.ui.theme.TeqRutaTheme
@@ -51,6 +52,22 @@ class TeqRutaUiTest {
         // Presionamos ingresar sin completar campos -> deben aparecer mensajes de validación
         composeRule.onNodeWithText("Ingresar a TeqRuta").performClick()
         composeRule.onNodeWithText("Ingrese su nombre completo").assertIsDisplayed()
+    }
+
+    @Test
+    fun historialTrasladosScreen_muestraTrasladosYEstadoSincronizado() {
+        val fakeViewModel = TeqRutaViewModel(FakeUiRepository())
+
+        composeRule.setContent {
+            TeqRutaTheme {
+                val navController = rememberNavController()
+                HistorialTrasladosScreen(navController = navController, viewModel = fakeViewModel)
+            }
+        }
+
+        composeRule.onNodeWithText("Traslados y Revisión").assertIsDisplayed()
+        composeRule.onNodeWithText("Clínica Biobío (Concepción)").assertIsDisplayed()
+        composeRule.onNodeWithText("Sincronizado").assertIsDisplayed()
     }
 
     @Test

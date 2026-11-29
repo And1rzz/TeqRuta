@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,8 +64,8 @@ fun HistorialTrasladosScreen(
     val loginState by viewModel.loginState.collectAsStateWithLifecycle()
     val sincronizando by viewModel.sincronizando.collectAsStateWithLifecycle()
 
-    var busqueda by remember { mutableStateOf("") }
-    var filtroActivo by remember { mutableStateOf("Todos") }
+    var busqueda by rememberSaveable { mutableStateOf("") }
+    var filtroActivo by rememberSaveable { mutableStateOf("Todos") }
 
     val puedeValidar = loginState.perfil == "Jefe Técnico" || loginState.perfil == "Admin / Finanzas"
     val filtros = listOf("Todos", "Pendiente", "Validado", "Observado", "Desviación", "Offline")
@@ -161,7 +162,7 @@ fun HistorialTrasladosScreen(
                     items(filtrados, key = { it.id }) { viaje ->
                         ElevatedCard(
                             onClick = {
-                                navController.navigate(Screen.DetalleTraslado.crearRuta(viaje.id))
+                                viewModel.navigateTo(Screen.DetalleTraslado(viaje.id))
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
