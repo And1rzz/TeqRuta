@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.ui.theme.NaranjaOffline
 import com.example.teqruta.ui.theme.VerdeOk
@@ -61,6 +63,8 @@ fun TarifasDestinosScreen(
     val indicadores by viewModel.indicadores.collectAsStateWithLifecycle()
     val backendHost by viewModel.backendHost.collectAsStateWithLifecycle()
     val estadoMs by viewModel.estadoMicroservicios.collectAsStateWithLifecycle()
+    val loginState by viewModel.loginState.collectAsStateWithLifecycle()
+    val esAdmin = RolTeqmed.desdeNombre(loginState.perfil).puedeAdministrarCatalogo()
 
     var nuevaTarifaTexto by remember(tarifaVigente) { mutableStateOf(tarifaVigente.toString()) }
     var errorTarifa by remember { mutableStateOf<String?>(null) }
@@ -137,7 +141,13 @@ fun TarifasDestinosScreen(
                             nuevaTarifaTexto = it.filter { ch -> ch.isDigit() }
                             errorTarifa = null
                         },
+                        enabled = esAdmin,
                         label = { Text("Ajuste manual Administrador (\$CLP/Litro)") },
+                        trailingIcon = {
+                            if (errorTarifa != null) {
+                                Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
                         isError = errorTarifa != null,
                         supportingText = { errorTarifa?.let { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -149,6 +159,7 @@ fun TarifasDestinosScreen(
                         onClick = {
                             errorTarifa = viewModel.guardarTarifaManual(nuevaTarifaTexto)
                         },
+                        enabled = esAdmin,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Guardar Tarifa Manual (Local + ms-catalogo)")
@@ -205,7 +216,13 @@ fun TarifasDestinosScreen(
                     OutlinedTextField(
                         value = nuevoNombreDestino,
                         onValueChange = { nuevoNombreDestino = it; viewModel.limpiarErrorDestino() },
+                        enabled = esAdmin,
                         label = { Text("Nombre Clínica u Hospital") },
+                        trailingIcon = {
+                            if (destinoErrores.nombre != null) {
+                                Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
                         isError = destinoErrores.nombre != null,
                         supportingText = { destinoErrores.nombre?.let { Text(it) } },
                         singleLine = true,
@@ -215,7 +232,13 @@ fun TarifasDestinosScreen(
                     OutlinedTextField(
                         value = nuevaCiudadDestino,
                         onValueChange = { nuevaCiudadDestino = it; viewModel.limpiarErrorDestino() },
+                        enabled = esAdmin,
                         label = { Text("Ciudad (ej. Concepción, Talcahuano, Chillán)") },
+                        trailingIcon = {
+                            if (destinoErrores.ciudad != null) {
+                                Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
                         isError = destinoErrores.ciudad != null,
                         supportingText = { destinoErrores.ciudad?.let { Text(it) } },
                         singleLine = true,
@@ -229,7 +252,13 @@ fun TarifasDestinosScreen(
                         OutlinedTextField(
                             value = nuevoKmDestino,
                             onValueChange = { nuevoKmDestino = it.filter { c -> c.isDigit() }; viewModel.limpiarErrorDestino() },
+                            enabled = esAdmin,
                             label = { Text("Km Oficial") },
+                            trailingIcon = {
+                                if (destinoErrores.km != null) {
+                                    Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                                }
+                            },
                             isError = destinoErrores.km != null,
                             supportingText = { destinoErrores.km?.let { Text(it) } },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -239,7 +268,13 @@ fun TarifasDestinosScreen(
                         OutlinedTextField(
                             value = nuevoPeajeDestino,
                             onValueChange = { nuevoPeajeDestino = it.filter { c -> c.isDigit() }; viewModel.limpiarErrorDestino() },
+                            enabled = esAdmin,
                             label = { Text("Peaje (\$CLP)") },
+                            trailingIcon = {
+                                if (destinoErrores.peaje != null) {
+                                    Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                                }
+                            },
                             isError = destinoErrores.peaje != null,
                             supportingText = { destinoErrores.peaje?.let { Text(it) } },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -263,6 +298,7 @@ fun TarifasDestinosScreen(
                                 nuevoPeajeDestino = "0"
                             }
                         },
+                        enabled = esAdmin,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -287,7 +323,7 @@ fun TarifasDestinosScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (destinos.size > 1) {
+                            if (esAdmin && destinos.size > 1) {
                                 IconButton(onClick = { viewModel.eliminarDestino(d) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.Delete,

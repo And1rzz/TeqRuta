@@ -18,8 +18,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -39,6 +42,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.teqruta.R
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.navigation.Screen
 import com.example.teqruta.ui.theme.TeqRutaTheme
 import com.example.teqruta.viewmodel.TeqRutaViewModel
@@ -74,19 +79,14 @@ fun LoginScreen(
     val estadoMs by viewModel.estadoMicroservicios.collectAsStateWithLifecycle()
 
     var mostrarClave by rememberSaveable { mutableStateOf(false) }
-
-    val perfiles = listOf(
-        "Técnico" to "Técnico",
-        "Jefe Técnico" to "Jefe",
-        "Admin / Finanzas" to "Admin"
-    )
+    val rolSeleccionado = RolTeqmed.desdeNombre(estado.perfil)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Cabecera corporativa
         Card(
@@ -121,7 +121,7 @@ fun LoginScreen(
             }
         }
 
-        // Tarjeta de formulario validado
+        // Tarjeta de formulario validado con íconos visuales
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -138,6 +138,11 @@ fun LoginScreen(
                     onValueChange = viewModel::onNombreLoginChange,
                     label = { Text("Nombre completo") },
                     leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                    trailingIcon = {
+                        if (estado.errores.nombre != null) {
+                            Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
                     isError = estado.errores.nombre != null,
                     supportingText = {
                         estado.errores.nombre?.let { Text(it) }
@@ -153,6 +158,11 @@ fun LoginScreen(
                     label = { Text("Correo institucional") },
                     placeholder = { Text("n.ruiz@teqmed.cl") },
                     leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                    trailingIcon = {
+                        if (estado.errores.correo != null) {
+                            Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
                     isError = estado.errores.correo != null,
                     supportingText = {
                         estado.errores.correo?.let { Text(it) }
@@ -192,20 +202,26 @@ fun LoginScreen(
                 )
 
                 Text(
-                    text = "Perfil operativo:",
+                    text = "Perfil operativo (4 roles diferenciados):",
                     style = MaterialTheme.typography.labelLarge
                 )
 
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    perfiles.forEachIndexed { index, (valorReal, etiquetaCorta) ->
+                    RolTeqmed.todos.forEachIndexed { index, rol ->
                         SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = perfiles.size),
-                            selected = estado.perfil == valorReal,
-                            onClick = { viewModel.onPerfilChange(valorReal) },
-                            label = { Text(etiquetaCorta, maxLines = 1) }
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = RolTeqmed.todos.size),
+                            selected = rolSeleccionado == rol,
+                            onClick = { viewModel.onPerfilChange(rol.nombreOficial) },
+                            label = { Text(rol.etiquetaCorta, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
+
+                Text(
+                    text = "${rolSeleccionado.nombreOficial}: ${rolSeleccionado.resumenPrivilegios()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -276,22 +292,36 @@ fun LoginScreen(
             }
         }
 
-        // Botón auxiliar de autocompletado rápido para defensa ante el docente
+        // Autocompletado rápido para cualquiera de los 4 roles (defensa ante docente)
         OutlinedButton(
-            onClick = {
-                viewModel.onNombreLoginChange("Nicolás Ruiz")
-                viewModel.onCorreoLoginChange("n.ruiz@teqmed.cl")
-                viewModel.onClaveLoginChange("123456")
-                viewModel.onAceptarTerminosChange(true)
-            },
+            onClick = { viewModel.autocompletarDemoPorRol(rolSeleccionado) },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Autocompletar credenciales demo")
+            Text("Autocompletar demo (${rolSeleccionado.etiquetaCorta})")
         }
 
-        // Estado rápido del backend para transparencia en la defensa
+        // Enlaces obligatorios EFT: Registro de usuario y Recuperación de contraseña
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TextButton(onClick = { viewModel.navigateTo(Screen.Registro) }) {
+                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Crear cuenta")
+            }
+            TextButton(onClick = {
+                viewModel.reiniciarFlujoRecuperacion()
+                viewModel.navigateTo(Screen.RecuperarClave)
+            }) {
+                Icon(Icons.Rounded.LockReset, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("¿Olvidaste tu clave?")
+            }
+        }
+
         Text(
             text = if (estadoMs.usuariosUp) {
                 "Backend Spring Boot conectado (${estadoMs.hostActual}:8081)"

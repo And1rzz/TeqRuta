@@ -1,7 +1,10 @@
 package com.example.teqruta.navigation
 
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AddRoad
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.History
@@ -59,11 +63,15 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.teqruta.R
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.ui.screen.DetalleTrasladoScreen
 import com.example.teqruta.ui.screen.HistorialTrasladosScreen
 import com.example.teqruta.ui.screen.LoginScreen
 import com.example.teqruta.ui.screen.MenuPrincipalScreen
+import com.example.teqruta.ui.screen.PerfilScreen
+import com.example.teqruta.ui.screen.RecuperarClaveScreen
 import com.example.teqruta.ui.screen.RegistrarTrasladoScreen
+import com.example.teqruta.ui.screen.RegistroScreen
 import com.example.teqruta.ui.screen.ResumenCostosScreen
 import com.example.teqruta.ui.screen.TarifasDestinosScreen
 import com.example.teqruta.ui.utils.obtenerWindowSizeClass
@@ -95,6 +103,7 @@ fun AppNavigation() {
 
     val traslados by teqRutaViewModel.traslados.collectAsStateWithLifecycle()
     val loginState by teqRutaViewModel.loginState.collectAsStateWithLifecycle()
+    val rolActual = RolTeqmed.desdeNombre(loginState.perfil)
     val alertasPendientes = traslados.count { !it.sincronizado || (it.tieneDesviacion && it.estadoValidacion == "Pendiente") }
 
     // Escuchar eventos globales de Snackbar
@@ -134,15 +143,33 @@ fun AppNavigation() {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val navItems = listOf(
-        NavDestItem(Screen.Menu, "Inicio", Icons.Rounded.Home),
-        NavDestItem(Screen.Registrar, "Registrar", Icons.Rounded.AddRoad),
-        NavDestItem(Screen.Historial, "Historial", Icons.Rounded.History),
-        NavDestItem(Screen.ResumenCostos, "Costos", Icons.Rounded.Analytics),
-        NavDestItem(Screen.Tarifas, "Tarifas", Icons.Rounded.LocalGasStation)
-    )
+    // Navegación dinámica según privilegios polimórficos de los 4 roles (EFT DSY1105)
+    val navItems = remember(rolActual) {
+        buildList {
+            add(NavDestItem(Screen.Menu, "Inicio", Icons.Rounded.Home))
+            if (rolActual.puedeRegistrarTraslados()) {
+                add(NavDestItem(Screen.Registrar, "Registrar", Icons.Rounded.AddRoad))
+            }
+            add(NavDestItem(Screen.Historial, "Historial", Icons.Rounded.History))
+            if (rolActual.puedeVerCostos()) {
+                add(NavDestItem(Screen.ResumenCostos, "Costos", Icons.Rounded.Analytics))
+            }
+            if (rolActual.puedeAdministrarCatalogo()) {
+                add(NavDestItem(Screen.Tarifas, "Tarifas", Icons.Rounded.LocalGasStation))
+            }
+            if (!rolActual.puedeAdministrarCatalogo()) {
+                add(NavDestItem(Screen.Perfil, "Perfil", Icons.Rounded.AccountCircle))
+            }
+        }
+    }
 
-    val mostrarNavegacionPrincipal = currentRoute in navItems.map { it.screen.route }
+    val rutasSinBarra = setOf(
+        Screen.Login.route,
+        Screen.Registro.route,
+        Screen.RecuperarClave.route,
+        Screen.DetalleTraslado.ROUTE_PATTERN
+    )
+    val mostrarNavegacionPrincipal = currentRoute != null && currentRoute !in rutasSinBarra
 
     // ModalNavigationDrawer lateral (Guía 10 DSY1105)
     ModalNavigationDrawer(
@@ -167,7 +194,7 @@ fun AppNavigation() {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${loginState.nombre.ifBlank { "Colaborador" }} (${loginState.perfil})",
+                            text = "${loginState.nombre.ifBlank { "Colaborador" }} (${rolActual.nombreOficial})",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -187,6 +214,18 @@ fun AppNavigation() {
                                 singleTop = true,
                                 restoreState = true
                             )
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+                if (navItems.none { it.screen == Screen.Perfil }) {
+                    NavigationDrawerItem(
+                        label = { Text("Mi Perfil") },
+                        icon = { Icon(Icons.Rounded.AccountCircle, contentDescription = "Mi Perfil") },
+                        selected = currentRoute == Screen.Perfil.route,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            teqRutaViewModel.navigateTo(Screen.Perfil)
                         },
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
@@ -214,7 +253,6 @@ fun AppNavigation() {
             modifier = Modifier.fillMaxSize(),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                // En pantallas Compact mostramos NavigationBar inferior (Guía 9 + Guía 10)
                 if (mostrarNavegacionPrincipal && esPantallaCompacta) {
                     NavigationBar {
                         navItems.forEach { item ->
@@ -252,7 +290,6 @@ fun AppNavigation() {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // En pantallas Medium / Expanded (Tablets o Horizontal) mostramos NavigationRail lateral (Guía 9)
                 if (mostrarNavegacionPrincipal && !esPantallaCompacta) {
                     NavigationRail(modifier = Modifier.fillMaxHeight()) {
                         Spacer(Modifier.size(12.dp))
@@ -290,11 +327,29 @@ fun AppNavigation() {
                     navController = navController,
                     startDestination = Screen.Login.route,
                     modifier = Modifier.weight(1f),
-                    enterTransition = { fadeIn() },
-                    exitTransition = { fadeOut() }
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(220)) + slideInHorizontally(
+                            animationSpec = tween(220),
+                            initialOffsetX = { it / 12 }
+                        )
+                    },
+                    exitTransition = { fadeOut(animationSpec = tween(180)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(180)) + slideOutHorizontally(
+                            animationSpec = tween(180),
+                            targetOffsetX = { it / 12 }
+                        )
+                    }
                 ) {
                     composable(route = Screen.Login.route) {
                         LoginScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(route = Screen.Registro.route) {
+                        RegistroScreen(navController = navController, viewModel = teqRutaViewModel)
+                    }
+                    composable(route = Screen.RecuperarClave.route) {
+                        RecuperarClaveScreen(navController = navController, viewModel = teqRutaViewModel)
                     }
                     composable(route = Screen.Menu.route) {
                         MenuPrincipalScreen(
@@ -303,6 +358,9 @@ fun AppNavigation() {
                             widthSizeClass = windowSizeClass.widthSizeClass,
                             onAbrirMenuLateral = { scope.launch { drawerState.open() } }
                         )
+                    }
+                    composable(route = Screen.Perfil.route) {
+                        PerfilScreen(navController = navController, viewModel = teqRutaViewModel)
                     }
                     composable(route = Screen.Registrar.route) {
                         RegistrarTrasladoScreen(navController = navController, viewModel = teqRutaViewModel)

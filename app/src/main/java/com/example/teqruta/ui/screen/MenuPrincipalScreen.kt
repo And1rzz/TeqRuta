@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AddRoad
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.CloudDone
@@ -67,6 +68,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.navigation.Screen
 import com.example.teqruta.ui.theme.NaranjaOffline
@@ -74,6 +76,15 @@ import com.example.teqruta.ui.theme.RojoAlerta
 import com.example.teqruta.ui.theme.TeqRutaTheme
 import com.example.teqruta.ui.theme.VerdeOk
 import com.example.teqruta.viewmodel.TeqRutaViewModel
+
+private data class ModuloAccesoItem(
+    val titulo: String,
+    val tituloCorto: String,
+    val subtitulo: String,
+    val subtituloCorto: String,
+    val icon: ImageVector,
+    val destino: Screen
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,13 +119,14 @@ fun MenuPrincipalScreen(
         return
     }
 
+    val rolActual = RolTeqmed.desdeNombre(loginState.perfil)
+
     val colorConexion by animateColorAsState(
         targetValue = if (modoOnline) VerdeOk else NaranjaOffline,
         animationSpec = tween(durationMillis = 400),
         label = "colorConexion"
     )
 
-    // Estado derivado según Guía 12 (Animaciones y Estados)
     val textoBotonConexion by remember(modoOnline) {
         derivedStateOf { if (modoOnline) "En Línea" else "Offline" }
     }
@@ -133,11 +145,67 @@ fun MenuPrincipalScreen(
     val conDesviacion = traslados.count { it.tieneDesviacion && it.estadoValidacion == "Pendiente" }
     val gastoTotal = traslados.sumOf { it.costoTotal }
 
-    val perfiles = listOf(
-        "Técnico" to "Técnico",
-        "Jefe Técnico" to "Jefe",
-        "Admin / Finanzas" to "Admin"
-    )
+    // Accesos filtrados polimórficamente según los privilegios del rol activo (4 roles)
+    val modulosHabilitados = remember(rolActual, conDesviacion) {
+        buildList {
+            if (rolActual.puedeRegistrarTraslados()) {
+                add(
+                    ModuloAccesoItem(
+                        titulo = "Registrar Traslado en Terreno",
+                        tituloCorto = "Registrar",
+                        subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
+                        subtituloCorto = "GPS + Foto",
+                        icon = Icons.Rounded.AddRoad,
+                        destino = Screen.Registrar
+                    )
+                )
+            }
+            add(
+                ModuloAccesoItem(
+                    titulo = if (rolActual.puedeValidarTraslados()) "Historial y Auditoría de Jefatura" else "Historial de Traslados",
+                    tituloCorto = "Historial",
+                    subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, busca y filtra traslados registrados",
+                    subtituloCorto = if (conDesviacion > 0) "$conDesviacion alertas" else "Consulta",
+                    icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
+                    destino = Screen.Historial
+                )
+            )
+            if (rolActual.puedeVerCostos()) {
+                add(
+                    ModuloAccesoItem(
+                        titulo = "Reporte Financiero de Costos",
+                        tituloCorto = "Costos",
+                        subtitulo = "Consolidado en CLP, UF y USD por cliente, técnico y vehículo",
+                        subtituloCorto = "CLP / UF",
+                        icon = Icons.Rounded.Analytics,
+                        destino = Screen.ResumenCostos
+                    )
+                )
+            }
+            if (rolActual.puedeAdministrarCatalogo()) {
+                add(
+                    ModuloAccesoItem(
+                        titulo = "Tarifas, APIs y Catastro de Clínicas",
+                        tituloCorto = "Tarifas",
+                        subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
+                        subtituloCorto = "Catastro",
+                        icon = Icons.Rounded.LocalGasStation,
+                        destino = Screen.Tarifas
+                    )
+                )
+            }
+            add(
+                ModuloAccesoItem(
+                    titulo = "Mi Perfil y Credenciales",
+                    tituloCorto = "Perfil",
+                    subtitulo = if (rolActual.puedeGestionarUsuarios()) "Edita tus datos, foto nativa y gestiona roles de usuarios" else "Edita nombre, teléfono, cargo, contraseña y foto nativa",
+                    subtituloCorto = "Cuenta",
+                    icon = Icons.Rounded.AccountCircle,
+                    destino = Screen.Perfil
+                )
+            )
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -150,13 +218,16 @@ fun MenuPrincipalScreen(
                 Column {
                     Text("TeqRuta · TEQMED SpA", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = "${loginState.nombre.ifBlank { "Colaborador" }} · ${loginState.perfil}",
+                        text = "${loginState.nombre.ifBlank { "Colaborador" }} · ${rolActual.nombreOficial}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             actions = {
+                IconButton(onClick = { viewModel.navigateTo(Screen.Perfil) }) {
+                    Icon(Icons.Rounded.AccountCircle, contentDescription = "Mi Perfil")
+                }
                 IconButton(onClick = { showHostDialog = true }) {
                     Icon(Icons.Rounded.Dns, contentDescription = "Configurar servidor Spring Boot")
                 }
@@ -179,7 +250,7 @@ fun MenuPrincipalScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cambio rápido de perfil + KPIs principales
+            // Selector rápido de los 4 roles diferenciados + resumen de privilegios
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -195,15 +266,20 @@ fun MenuPrincipalScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        perfiles.forEachIndexed { index, (valorReal, corto) ->
+                        RolTeqmed.todos.forEachIndexed { index, rol ->
                             SegmentedButton(
-                                shape = SegmentedButtonDefaults.itemShape(index, perfiles.size),
-                                selected = loginState.perfil == valorReal,
-                                onClick = { viewModel.onPerfilChange(valorReal) },
-                                label = { Text(corto, maxLines = 1) }
+                                shape = SegmentedButtonDefaults.itemShape(index, RolTeqmed.todos.size),
+                                selected = rolActual == rol,
+                                onClick = { viewModel.onPerfilChange(rol.nombreOficial) },
+                                label = { Text(rol.etiquetaCorta, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
+                    Text(
+                        text = "Privilegios (${rolActual.nombreOficial}): ${rolActual.resumenPrivilegios()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 }
             }
 
@@ -283,7 +359,6 @@ fun MenuPrincipalScreen(
                         }
                     }
 
-                    // Feedback animado de estado operativo (Guía 12 DSY1105)
                     AnimatedVisibility(visible = !modoOnline || pendientesOffline > 0) {
                         Text(
                             text = if (!modoOnline) {
@@ -348,110 +423,59 @@ fun MenuPrincipalScreen(
                 }
             }
 
-            // Accesos rápidos adaptativos según WindowSizeClass (Guía 9 DSY1105: Compact / Medium / Expanded)
+            // Accesos rápidos adaptativos según WindowSizeClass (Compact / Medium / Expanded)
             Text(
-                text = "Accesos Rápidos · Vista $etiquetaDiseno",
+                text = "Módulos Habilitados (${rolActual.nombreOficial}) · Vista $etiquetaDiseno",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
 
             when (widthSizeClass) {
                 WindowWidthSizeClass.Compact -> {
-                    ModuloCard(
-                        titulo = "Registrar Traslado en Terreno",
-                        subtitulo = "Formulario validado, GPS real, foto persistente y clima en ruta",
-                        icon = Icons.Rounded.AddRoad,
-                        onClick = { viewModel.navigateTo(Screen.Registrar) }
-                    )
-                    ModuloCard(
-                        titulo = "Historial y Auditoría de Jefatura",
-                        subtitulo = if (conDesviacion > 0) "$conDesviacion traslado(s) con alerta de desviación >20%" else "Revisa, filtra y valida traslados del equipo",
-                        icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
-                        onClick = { viewModel.navigateTo(Screen.Historial) }
-                    )
-                    ModuloCard(
-                        titulo = "Reporte Financiero de Costos",
-                        subtitulo = "Consolidado en CLP y UF por cliente, técnico y vehículo",
-                        icon = Icons.Rounded.Analytics,
-                        onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
-                    )
-                    ModuloCard(
-                        titulo = "Tarifas, APIs y Catastro de Clínicas",
-                        subtitulo = "Indicadores mindicador.cl, tarifa centralizada y destinos",
-                        icon = Icons.Rounded.LocalGasStation,
-                        onClick = { viewModel.navigateTo(Screen.Tarifas) }
-                    )
+                    modulosHabilitados.forEach { mod ->
+                        ModuloCard(
+                            titulo = mod.titulo,
+                            subtitulo = mod.subtitulo,
+                            icon = mod.icon,
+                            onClick = { viewModel.navigateTo(mod.destino) }
+                        )
+                    }
                 }
 
                 WindowWidthSizeClass.Medium -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard(
-                                titulo = "Registrar Traslado",
-                                subtitulo = "GPS real, foto y clima",
-                                icon = Icons.Rounded.AddRoad,
-                                onClick = { viewModel.navigateTo(Screen.Registrar) }
-                            )
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard(
-                                titulo = "Historial y Auditoría",
-                                subtitulo = if (conDesviacion > 0) "$conDesviacion con desviación" else "Validación Jefatura",
-                                icon = if (conDesviacion > 0) Icons.Rounded.WarningAmber else Icons.Rounded.History,
-                                onClick = { viewModel.navigateTo(Screen.Historial) }
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard(
-                                titulo = "Reporte de Costos",
-                                subtitulo = "CLP, UF y USD en vivo",
-                                icon = Icons.Rounded.Analytics,
-                                onClick = { viewModel.navigateTo(Screen.ResumenCostos) }
-                            )
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard(
-                                titulo = "Tarifas y Catastro",
-                                subtitulo = "mindicador.cl y clínicas",
-                                icon = Icons.Rounded.LocalGasStation,
-                                onClick = { viewModel.navigateTo(Screen.Tarifas) }
-                            )
+                    modulosHabilitados.chunked(2).forEach { fila ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            fila.forEach { mod ->
+                                Box(Modifier.weight(1f)) {
+                                    ModuloCard(
+                                        titulo = mod.tituloCorto,
+                                        subtitulo = mod.subtituloCorto,
+                                        icon = mod.icon,
+                                        onClick = { viewModel.navigateTo(mod.destino) }
+                                    )
+                                }
+                            }
+                            if (fila.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
 
                 else -> {
-                    // WindowWidthSizeClass.Expanded: grilla panorámica de 4 tarjetas lado a lado
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard("Registrar", "GPS + Foto", Icons.Rounded.AddRoad) {
-                                viewModel.navigateTo(Screen.Registrar)
-                            }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard("Historial", "Auditoría", Icons.Rounded.History) {
-                                viewModel.navigateTo(Screen.Historial)
-                            }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard("Costos", "CLP / UF", Icons.Rounded.Analytics) {
-                                viewModel.navigateTo(Screen.ResumenCostos)
-                            }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModuloCard("Tarifas", "Catastro", Icons.Rounded.LocalGasStation) {
-                                viewModel.navigateTo(Screen.Tarifas)
+                        modulosHabilitados.forEach { mod ->
+                            Box(Modifier.weight(1f)) {
+                                ModuloCard(
+                                    titulo = mod.tituloCorto,
+                                    subtitulo = mod.subtituloCorto,
+                                    icon = mod.icon,
+                                    onClick = { viewModel.navigateTo(mod.destino) }
+                                )
                             }
                         }
                     }

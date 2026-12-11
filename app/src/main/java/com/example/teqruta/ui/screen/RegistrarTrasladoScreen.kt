@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
@@ -68,6 +69,7 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Validadores
+import com.example.teqruta.model.aVehiculoFlota
 import com.example.teqruta.navigation.Screen
 import com.example.teqruta.ui.components.ImagenInteligente
 import com.example.teqruta.ui.theme.NaranjaOffline
@@ -193,11 +195,12 @@ fun RegistrarTrasladoScreen(
 
     val kmIngresados = form.kmDeclarados.toIntOrNull() ?: 0
     val peajeIngresado = form.peaje.toIntOrNull() ?: 0
-    val costoCombustiblePrevio = Traslado.calcularCostoCombustible(
+    val vehiculoFlota = vehiculoActual.aVehiculoFlota()
+    val costoCombustiblePrevio = vehiculoFlota.calcularCostoCombustible(
         kmDeclarados = kmIngresados,
-        rendimientoKmLitro = vehiculoActual.rendimientoKmLitro,
         tarifaPorLitro = tarifa
     )
+    val bonoDesgasteRef = vehiculoFlota.calcularBonificacionDesgaste(kmIngresados)
     val costoTotalPrevio = costoCombustiblePrevio + peajeIngresado
     val hayDesviacionPrevia = Traslado.detectarDesviacion(kmIngresados, destinoActual.distanciaOficialKm)
 
@@ -355,6 +358,11 @@ fun RegistrarTrasladoScreen(
                             value = form.horaInicio,
                             onValueChange = viewModel::onHoraInicioChange,
                             label = { Text("Inicio (HH:mm)") },
+                            trailingIcon = {
+                                if (form.errores.horaInicio != null) {
+                                    Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                                }
+                            },
                             isError = form.errores.horaInicio != null,
                             supportingText = { form.errores.horaInicio?.let { Text(it) } },
                             singleLine = true,
@@ -364,6 +372,11 @@ fun RegistrarTrasladoScreen(
                             value = form.horaFin,
                             onValueChange = viewModel::onHoraFinChange,
                             label = { Text("Término (HH:mm)") },
+                            trailingIcon = {
+                                if (form.errores.horaFin != null) {
+                                    Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                                }
+                            },
                             isError = form.errores.horaFin != null,
                             supportingText = { form.errores.horaFin?.let { Text(it) } },
                             singleLine = true,
@@ -376,6 +389,11 @@ fun RegistrarTrasladoScreen(
                         onValueChange = viewModel::onKmDeclaradosChange,
                         label = { Text("Kilometraje recorrido declarado (km)") },
                         placeholder = { Text("Distancia oficial: ${destinoActual.distanciaOficialKm} km") },
+                        trailingIcon = {
+                            if (form.errores.kmDeclarados != null) {
+                                Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
                         isError = form.errores.kmDeclarados != null,
                         supportingText = { form.errores.kmDeclarados?.let { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -387,6 +405,11 @@ fun RegistrarTrasladoScreen(
                         value = form.peaje,
                         onValueChange = viewModel::onPeajeChange,
                         label = { Text("Monto peajes pagados (\$CLP)") },
+                        trailingIcon = {
+                            if (form.errores.peaje != null) {
+                                Icon(Icons.Rounded.Error, contentDescription = "Error", tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
                         isError = form.errores.peaje != null,
                         supportingText = { form.errores.peaje?.let { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -482,7 +505,12 @@ fun RegistrarTrasladoScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Tarifa vigente: ${Validadores.formatearClp(tarifa)} / L · Rendimiento: ${vehiculoActual.rendimientoKmLitro} km/L",
+                        text = "Tarifa vigente: ${Validadores.formatearClp(tarifa)} / L · Rendimiento: ${vehiculoFlota.rendimientoKmLitro} km/L",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = vehiculoFlota.descripcionPolitica(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -491,6 +519,14 @@ fun RegistrarTrasladoScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    if (bonoDesgasteRef > 0) {
+                        Text(
+                            text = "Bono desgaste particular ref.: ${Validadores.formatearClp(bonoDesgasteRef)} (Operativo est.: ${Validadores.formatearClp(vehiculoFlota.calcularCostoOperativoTotal(kmIngresados, tarifa, peajeIngresado))})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     Text(
                         text = "Costo Total: ${Validadores.formatearClp(costoTotalPrevio)}",
                         style = MaterialTheme.typography.titleLarge,

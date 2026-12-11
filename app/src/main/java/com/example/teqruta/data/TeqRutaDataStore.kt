@@ -5,20 +5,25 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.teqruta.model.IndicadoresEconomicos
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-// DataStore de preferencias de sesión, conectividad, tarifas e indicadores en caché
+// DataStore de preferencias de sesión, perfil local, conectividad, tarifas e indicadores en caché
 val Context.dataStore by preferencesDataStore(name = "preferencias_teqruta_v2")
 
 data class SesionGuardada(
     val activa: Boolean = false,
+    val usuarioId: Long? = null,
     val nombre: String = "",
     val correo: String = "",
     val perfil: String = "Técnico",
+    val telefono: String = "",
+    val cargo: String = "",
+    val fotoPerfilUri: String = "",
     val token: String = ""
 )
 
@@ -29,11 +34,15 @@ class TeqRutaDataStore(private val context: Context) {
     private val FUENTE_TARIFA = stringPreferencesKey("fuente_tarifa")
     private val BACKEND_HOST = stringPreferencesKey("backend_host")
 
-    // Sesión persistente
+    // Sesión y perfil persistente
     private val SESION_ACTIVA = booleanPreferencesKey("sesion_activa")
+    private val USUARIO_ID = longPreferencesKey("usuario_id")
     private val USUARIO_NOMBRE = stringPreferencesKey("usuario_nombre")
     private val USUARIO_CORREO = stringPreferencesKey("usuario_correo")
     private val USUARIO_PERFIL = stringPreferencesKey("usuario_perfil")
+    private val USUARIO_TELEFONO = stringPreferencesKey("usuario_telefono")
+    private val USUARIO_CARGO = stringPreferencesKey("usuario_cargo")
+    private val USUARIO_FOTO_PERFIL = stringPreferencesKey("usuario_foto_perfil")
     private val USUARIO_TOKEN = stringPreferencesKey("usuario_token")
 
     // Caché offline de indicadores económicos (mindicador.cl)
@@ -76,9 +85,17 @@ class TeqRutaDataStore(private val context: Context) {
     suspend fun guardarSesion(sesion: SesionGuardada) {
         context.dataStore.edit {
             it[SESION_ACTIVA] = sesion.activa
+            if (sesion.usuarioId != null) {
+                it[USUARIO_ID] = sesion.usuarioId
+            } else {
+                it.remove(USUARIO_ID)
+            }
             it[USUARIO_NOMBRE] = sesion.nombre
             it[USUARIO_CORREO] = sesion.correo
             it[USUARIO_PERFIL] = sesion.perfil
+            it[USUARIO_TELEFONO] = sesion.telefono
+            it[USUARIO_CARGO] = sesion.cargo
+            it[USUARIO_FOTO_PERFIL] = sesion.fotoPerfilUri
             it[USUARIO_TOKEN] = sesion.token
         }
     }
@@ -94,9 +111,13 @@ class TeqRutaDataStore(private val context: Context) {
         return context.dataStore.data.map { prefs ->
             SesionGuardada(
                 activa = prefs[SESION_ACTIVA] ?: false,
+                usuarioId = prefs[USUARIO_ID],
                 nombre = prefs[USUARIO_NOMBRE] ?: "",
                 correo = prefs[USUARIO_CORREO] ?: "",
                 perfil = prefs[USUARIO_PERFIL] ?: "Técnico",
+                telefono = prefs[USUARIO_TELEFONO] ?: "",
+                cargo = prefs[USUARIO_CARGO] ?: "",
+                fotoPerfilUri = prefs[USUARIO_FOTO_PERFIL] ?: "",
                 token = prefs[USUARIO_TOKEN] ?: ""
             )
         }

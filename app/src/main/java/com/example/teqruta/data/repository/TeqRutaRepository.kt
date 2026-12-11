@@ -7,19 +7,29 @@ import com.example.teqruta.data.local.TrasladoDao
 import com.example.teqruta.data.local.VehiculoDao
 import com.example.teqruta.data.local.toDomain
 import com.example.teqruta.data.local.toEntity
+import com.example.teqruta.data.remote.CatalogoApiService
 import com.example.teqruta.data.remote.DestinoDto
 import com.example.teqruta.data.remote.LoginRequestDto
 import com.example.teqruta.data.remote.MindicadorApiService
 import com.example.teqruta.data.remote.OpenMeteoApiService
+import com.example.teqruta.data.remote.RecoverConfirmRequestDto
+import com.example.teqruta.data.remote.RecoverSolicitarRequestDto
+import com.example.teqruta.data.remote.RegisterRequestDto
 import com.example.teqruta.data.remote.RetrofitProvider
 import com.example.teqruta.data.remote.TarifaUpdateRequestDto
 import com.example.teqruta.data.remote.TrasladoRequestDto
 import com.example.teqruta.data.remote.TrasladoResponseDto
+import com.example.teqruta.data.remote.TrasladosApiService
+import com.example.teqruta.data.remote.UpdatePerfilRequestDto
+import com.example.teqruta.data.remote.UsuariosApiService
 import com.example.teqruta.data.remote.ValidacionRequestDto
 import com.example.teqruta.model.ClimaRuta
+import com.example.teqruta.model.ColaboradorResumen
 import com.example.teqruta.model.Destino
 import com.example.teqruta.model.EstadoMicroservicios
 import com.example.teqruta.model.IndicadoresEconomicos
+import com.example.teqruta.model.RolTeqmed
+import com.example.teqruta.model.TeqRutaException
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.model.Vehiculo
@@ -28,6 +38,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import retrofit2.HttpException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,6 +49,13 @@ import java.util.Locale
 data class AuthOperationResult(
     val exitoso: Boolean,
     val remoto: Boolean,
+    val mensaje: String,
+    val sesion: SesionGuardada? = null
+)
+
+data class RecoverOperationResult(
+    val exitoso: Boolean,
+    val codigoDemo: String? = null,
     val mensaje: String
 )
 
@@ -62,6 +83,26 @@ interface TeqRutaRepository {
 
     suspend fun inicializarDatos()
     suspend fun autenticar(nombre: String, correo: String, clave: String, perfil: String): AuthOperationResult
+    suspend fun registrarUsuario(
+        nombre: String,
+        correo: String,
+        clave: String,
+        perfil: String,
+        telefono: String,
+        cargo: String
+    ): AuthOperationResult
+    suspend fun solicitarRecuperacionClave(correo: String): RecoverOperationResult
+    suspend fun confirmarRecuperacionClave(correo: String, codigo: String, nuevaClave: String): RecoverOperationResult
+    suspend fun actualizarPerfilUsuario(
+        nombre: String,
+        telefono: String,
+        cargo: String,
+        perfil: String,
+        fotoPerfilUri: String,
+        nuevaClave: String?
+    ): AuthOperationResult
+    suspend fun listarColaboradores(): List<ColaboradorResumen>
+    suspend fun cambiarRolColaborador(usuarioId: Long, nuevoPerfil: String): String
     suspend fun actualizarPerfilSesion(nuevoPerfil: String)
     suspend fun cerrarSesion()
     suspend fun guardarModoOnline(online: Boolean)
@@ -84,7 +125,10 @@ class TeqRutaRepositoryImpl(
     private val vehiculoDao: VehiculoDao,
     private val dataStore: TeqRutaDataStore,
     private val mindicadorApi: MindicadorApiService = RetrofitProvider.mindicadorApi,
-    private val openMeteoApi: OpenMeteoApiService = RetrofitProvider.openMeteoApi
+    private val openMeteoApi: OpenMeteoApiService = RetrofitProvider.openMeteoApi,
+    private val usuariosApiFactory: (String) -> UsuariosApiService = { RetrofitProvider.usuariosApi(it) },
+    private val catalogoApiFactory: (String) -> CatalogoApiService = { RetrofitProvider.catalogoApi(it) },
+    private val trasladosApiFactory: (String) -> TrasladosApiService = { RetrofitProvider.trasladosApi(it) }
 ) : TeqRutaRepository {
 
     override fun observarTraslados(): Flow<List<Traslado>> =
@@ -115,7 +159,6 @@ class TeqRutaRepositoryImpl(
             trasladoDao.insertarTodos(trasladosEjemplo(tarifaActual).map { it.toEntity() })
         }
 
-        // Intento silencioso de traer catálogo y traslados frescos desde Spring Boot si estamos online
         if (dataStore.obtenerModoOnline().first()) {
             refrescarDesdeMicroservicios()
         }
@@ -123,8 +166,8 @@ class TeqRutaRepositoryImpl(
 
     private suspend fun refrescarDesdeMicroservicios() {
         val host = dataStore.obtenerBackendHost().first()
-        runCatching {
-            val catalogo = RetrofitProvider.catalogoApi(host)
+        try {
+            val catalogo = catalogoApiFactory(host)
             val destinosRemotos = catalogo.listarDestinos()
             if (destinosRemotos.isNotEmpty()) {
                 destinoDao.eliminarTodos()
@@ -158,11 +201,19 @@ class TeqRutaRepositoryImpl(
             }
             val tarifaRemota = catalogo.obtenerTarifa()
             dataStore.guardarTarifaCombustible(tarifaRemota.precioLitro, tarifaRemota.fuente)
+        } catch (_: IOException) {
+            // Modo offline-first: si ms-catalogo no responde, se mantienen los datos en Room
+        } catch (_: HttpException) {
+            // Se conserva la caché local en Room
         }
 
-        runCatching {
-            val remotos = RetrofitProvider.trasladosApi(host).listarTraslados()
+        try {
+            val remotos = trasladosApiFactory(host).listarTraslados()
             fusionarTrasladosRemotos(remotos)
+        } catch (_: IOException) {
+            // Sin conexión con ms-traslados: Room mantiene los registros locales
+        } catch (_: HttpException) {
+            // Error HTTP controlado: Room mantiene los registros locales
         }
     }
 
@@ -211,64 +262,337 @@ class TeqRutaRepositoryImpl(
     ): AuthOperationResult {
         val online = dataStore.obtenerModoOnline().first()
         val host = dataStore.obtenerBackendHost().first()
+        val rolNormalizado = RolTeqmed.desdeNombre(perfil).nombreOficial
 
         if (online) {
             try {
-                val resp = RetrofitProvider.usuariosApi(host).login(
+                val resp = usuariosApiFactory(host).login(
                     LoginRequestDto(
                         nombre = nombre.trim(),
                         correo = correo.trim(),
                         clave = clave,
-                        perfil = perfil
+                        perfil = rolNormalizado
                     )
                 )
                 if (resp.isSuccessful && resp.body()?.autenticado == true) {
                     val body = resp.body()!!
-                    dataStore.guardarSesion(
-                        SesionGuardada(
-                            activa = true,
-                            nombre = body.nombre,
-                            correo = body.correo,
-                            perfil = body.perfil,
-                            token = body.token
-                        )
+                    val sesion = SesionGuardada(
+                        activa = true,
+                        usuarioId = body.id,
+                        nombre = body.nombre,
+                        correo = body.correo,
+                        perfil = RolTeqmed.desdeNombre(body.perfil).nombreOficial,
+                        telefono = body.telefono,
+                        cargo = body.cargo,
+                        fotoPerfilUri = body.fotoPerfil,
+                        token = body.token
                     )
+                    dataStore.guardarSesion(sesion)
                     return AuthOperationResult(
                         exitoso = true,
                         remoto = true,
-                        mensaje = body.mensaje.ifBlank { "Autenticado con ms-usuarios" }
+                        mensaje = body.mensaje.ifBlank { "Autenticado con ms-usuarios" },
+                        sesion = sesion
                     )
                 } else if (resp.code() == 401) {
-                    return AuthOperationResult(
-                        exitoso = false,
-                        remoto = true,
-                        mensaje = "Contraseña incorrecta en servidor para ${correo.trim()}"
+                    throw TeqRutaException.CredencialesInvalidasException(
+                        "Contraseña incorrecta en servidor para ${correo.trim()}"
+                    )
+                } else if (resp.code() >= 400) {
+                    throw TeqRutaException.ReglaNegocioException(
+                        "Error de autenticación (HTTP ${resp.code()}). Verifica los datos ingresados."
                     )
                 }
-            } catch (_: Exception) {
-                // Fallback offline controlado si el backend no está levantado
+            } catch (e: TeqRutaException.CredencialesInvalidasException) {
+                return AuthOperationResult(exitoso = false, remoto = true, mensaje = e.message)
+            } catch (e: TeqRutaException.ReglaNegocioException) {
+                return AuthOperationResult(exitoso = false, remoto = true, mensaje = e.message)
+            } catch (_: SocketTimeoutException) {
+                // Fallback offline controlado por tiempo de espera agotado
+            } catch (_: ConnectException) {
+                // Fallback offline controlado si el microservicio no está iniciado
+            } catch (_: IOException) {
+                // Fallback offline controlado ante pérdida de conectividad
             }
         }
 
-        dataStore.guardarSesion(
-            SesionGuardada(
-                activa = true,
-                nombre = nombre.trim(),
-                correo = correo.trim(),
-                perfil = perfil,
-                token = "offline-session"
-            )
+        val sesionLocal = SesionGuardada(
+            activa = true,
+            usuarioId = null,
+            nombre = nombre.trim(),
+            correo = correo.trim(),
+            perfil = rolNormalizado,
+            token = "offline-session"
         )
+        dataStore.guardarSesion(sesionLocal)
         return AuthOperationResult(
             exitoso = true,
             remoto = false,
-            mensaje = "Sesión iniciada en modo local (offline-first)"
+            mensaje = "Sesión iniciada en modo local offline-first ($rolNormalizado)",
+            sesion = sesionLocal
         )
+    }
+
+    override suspend fun registrarUsuario(
+        nombre: String,
+        correo: String,
+        clave: String,
+        perfil: String,
+        telefono: String,
+        cargo: String
+    ): AuthOperationResult {
+        val host = dataStore.obtenerBackendHost().first()
+        val rolNormalizado = RolTeqmed.desdeNombre(perfil).nombreOficial
+
+        return try {
+            val resp = usuariosApiFactory(host).register(
+                RegisterRequestDto(
+                    nombre = nombre.trim(),
+                    correo = correo.trim().lowercase(),
+                    clave = clave,
+                    perfil = rolNormalizado,
+                    telefono = telefono.trim(),
+                    cargo = cargo.trim()
+                )
+            )
+            when {
+                resp.isSuccessful && resp.body()?.autenticado == true -> {
+                    val body = resp.body()!!
+                    val sesion = SesionGuardada(
+                        activa = true,
+                        usuarioId = body.id,
+                        nombre = body.nombre,
+                        correo = body.correo,
+                        perfil = RolTeqmed.desdeNombre(body.perfil).nombreOficial,
+                        telefono = body.telefono,
+                        cargo = body.cargo,
+                        fotoPerfilUri = body.fotoPerfil,
+                        token = body.token
+                    )
+                    dataStore.guardarSesion(sesion)
+                    AuthOperationResult(
+                        exitoso = true,
+                        remoto = true,
+                        mensaje = body.mensaje.ifBlank { "Usuario registrado en ms-usuarios ($rolNormalizado)" },
+                        sesion = sesion
+                    )
+                }
+                resp.code() == 409 -> throw TeqRutaException.UsuarioDuplicadoException(
+                    "Ya existe una cuenta registrada con el correo ${correo.trim().lowercase()}."
+                )
+                else -> throw TeqRutaException.ReglaNegocioException(
+                    "No se pudo completar el registro (HTTP ${resp.code()})."
+                )
+            }
+        } catch (e: TeqRutaException.UsuarioDuplicadoException) {
+            AuthOperationResult(exitoso = false, remoto = true, mensaje = e.message)
+        } catch (e: TeqRutaException.ReglaNegocioException) {
+            AuthOperationResult(exitoso = false, remoto = true, mensaje = e.message)
+        } catch (e: IOException) {
+            // Registro local de respaldo si está en modo terreno sin backend
+            val sesionLocal = SesionGuardada(
+                activa = true,
+                usuarioId = null,
+                nombre = nombre.trim(),
+                correo = correo.trim().lowercase(),
+                perfil = rolNormalizado,
+                telefono = telefono.trim(),
+                cargo = cargo.trim(),
+                token = "offline-registered"
+            )
+            dataStore.guardarSesion(sesionLocal)
+            AuthOperationResult(
+                exitoso = true,
+                remoto = false,
+                mensaje = "Cuenta registrada localmente (sin conexión con ms-usuarios: ${e.javaClass.simpleName}).",
+                sesion = sesionLocal
+            )
+        }
+    }
+
+    override suspend fun solicitarRecuperacionClave(correo: String): RecoverOperationResult {
+        val host = dataStore.obtenerBackendHost().first()
+        return try {
+            val resp = usuariosApiFactory(host).solicitarRecuperacion(
+                RecoverSolicitarRequestDto(correo.trim().lowercase())
+            )
+            when {
+                resp.isSuccessful && resp.body()?.exitoso == true -> {
+                    val body = resp.body()!!
+                    RecoverOperationResult(
+                        exitoso = true,
+                        codigoDemo = body.codigoDemo,
+                        mensaje = body.mensaje.ifBlank { "Código enviado correctamente." }
+                    )
+                }
+                resp.code() == 404 -> throw TeqRutaException.UsuarioNoEncontradoException(
+                    "No existe una cuenta registrada con el correo ${correo.trim()}."
+                )
+                else -> throw TeqRutaException.ReglaNegocioException(
+                    "No se pudo generar el código de verificación (HTTP ${resp.code()})."
+                )
+            }
+        } catch (e: TeqRutaException.UsuarioNoEncontradoException) {
+            RecoverOperationResult(exitoso = false, mensaje = e.message)
+        } catch (e: TeqRutaException.ReglaNegocioException) {
+            RecoverOperationResult(exitoso = false, mensaje = e.message)
+        } catch (_: SocketTimeoutException) {
+            RecoverOperationResult(
+                exitoso = false,
+                mensaje = "Tiempo de espera agotado al contactar ms-usuarios ($host:8081)."
+            )
+        } catch (_: IOException) {
+            RecoverOperationResult(
+                exitoso = false,
+                mensaje = "Sin conexión con ms-usuarios ($host:8081). Inicia el backend para recuperar la contraseña."
+            )
+        }
+    }
+
+    override suspend fun confirmarRecuperacionClave(
+        correo: String,
+        codigo: String,
+        nuevaClave: String
+    ): RecoverOperationResult {
+        val host = dataStore.obtenerBackendHost().first()
+        return try {
+            val resp = usuariosApiFactory(host).confirmarRecuperacion(
+                RecoverConfirmRequestDto(
+                    correo = correo.trim().lowercase(),
+                    codigo = codigo.trim(),
+                    nuevaClave = nuevaClave
+                )
+            )
+            when {
+                resp.isSuccessful && resp.body()?.exitoso == true -> {
+                    RecoverOperationResult(
+                        exitoso = true,
+                        mensaje = resp.body()?.mensaje ?: "Contraseña actualizada correctamente."
+                    )
+                }
+                resp.code() == 400 -> throw TeqRutaException.ReglaNegocioException(
+                    "Código de verificación incorrecto o expirado."
+                )
+                resp.code() == 404 -> throw TeqRutaException.UsuarioNoEncontradoException(
+                    "No se encontró la cuenta ${correo.trim()}."
+                )
+                else -> throw TeqRutaException.ReglaNegocioException(
+                    "Error al restablecer contraseña (HTTP ${resp.code()})."
+                )
+            }
+        } catch (e: TeqRutaException) {
+            RecoverOperationResult(exitoso = false, mensaje = e.message)
+        } catch (_: IOException) {
+            RecoverOperationResult(
+                exitoso = false,
+                mensaje = "Sin conexión con ms-usuarios ($host:8081) para confirmar el cambio de clave."
+            )
+        }
+    }
+
+    override suspend fun actualizarPerfilUsuario(
+        nombre: String,
+        telefono: String,
+        cargo: String,
+        perfil: String,
+        fotoPerfilUri: String,
+        nuevaClave: String?
+    ): AuthOperationResult {
+        val sesionActual = dataStore.obtenerSesion().first()
+        val host = dataStore.obtenerBackendHost().first()
+        val online = dataStore.obtenerModoOnline().first()
+        val rolNormalizado = RolTeqmed.desdeNombre(perfil).nombreOficial
+
+        val sesionActualizada = sesionActual.copy(
+            nombre = nombre.trim(),
+            telefono = telefono.trim(),
+            cargo = cargo.trim(),
+            perfil = rolNormalizado,
+            fotoPerfilUri = fotoPerfilUri
+        )
+
+        if (online && sesionActual.usuarioId != null) {
+            try {
+                val resp = usuariosApiFactory(host).actualizarUsuario(
+                    id = sesionActual.usuarioId,
+                    request = UpdatePerfilRequestDto(
+                        nombre = nombre.trim(),
+                        telefono = telefono.trim(),
+                        cargo = cargo.trim(),
+                        perfil = rolNormalizado,
+                        fotoPerfil = fotoPerfilUri,
+                        nuevaClave = nuevaClave?.takeIf { it.isNotBlank() }
+                    )
+                )
+                if (resp.isSuccessful) {
+                    dataStore.guardarSesion(sesionActualizada)
+                    return AuthOperationResult(
+                        exitoso = true,
+                        remoto = true,
+                        mensaje = "Perfil actualizado en DataStore y ms-usuarios.",
+                        sesion = sesionActualizada
+                    )
+                } else {
+                    throw TeqRutaException.ReglaNegocioException(
+                        "El servidor rechazó la actualización (HTTP ${resp.code()})."
+                    )
+                }
+            } catch (e: TeqRutaException) {
+                return AuthOperationResult(exitoso = false, remoto = true, mensaje = e.message)
+            } catch (_: IOException) {
+                // Persiste localmente si no hay conexión
+            }
+        }
+
+        dataStore.guardarSesion(sesionActualizada)
+        return AuthOperationResult(
+            exitoso = true,
+            remoto = false,
+            mensaje = "Perfil actualizado localmente en DataStore.",
+            sesion = sesionActualizada
+        )
+    }
+
+    override suspend fun listarColaboradores(): List<ColaboradorResumen> {
+        val host = dataStore.obtenerBackendHost().first()
+        return try {
+            usuariosApiFactory(host).listarUsuarios().map {
+                ColaboradorResumen(
+                    id = it.id,
+                    nombre = it.nombre,
+                    correo = it.correo,
+                    perfil = RolTeqmed.desdeNombre(it.perfil).nombreOficial,
+                    telefono = it.telefono,
+                    cargo = it.cargo,
+                    activo = it.activo
+                )
+            }
+        } catch (_: IOException) {
+            emptyList()
+        } catch (_: HttpException) {
+            emptyList()
+        }
+    }
+
+    override suspend fun cambiarRolColaborador(usuarioId: Long, nuevoPerfil: String): String {
+        val host = dataStore.obtenerBackendHost().first()
+        val rolNormalizado = RolTeqmed.desdeNombre(nuevoPerfil).nombreOficial
+        return try {
+            val resp = usuariosApiFactory(host).cambiarPerfil(usuarioId, mapOf("perfil" to rolNormalizado))
+            if (resp.isSuccessful) {
+                "Rol actualizado a '$rolNormalizado' en ms-usuarios."
+            } else {
+                "No se pudo cambiar el rol (HTTP ${resp.code()})."
+            }
+        } catch (_: IOException) {
+            "Sin conexión con ms-usuarios ($host:8081)."
+        }
     }
 
     override suspend fun actualizarPerfilSesion(nuevoPerfil: String) {
         val actual = dataStore.obtenerSesion().first()
-        dataStore.guardarSesion(actual.copy(perfil = nuevoPerfil))
+        val rolNormalizado = RolTeqmed.desdeNombre(nuevoPerfil).nombreOficial
+        dataStore.guardarSesion(actual.copy(perfil = rolNormalizado))
     }
 
     override suspend fun cerrarSesion() {
@@ -285,9 +609,33 @@ class TeqRutaRepositoryImpl(
 
     override suspend fun verificarMicroservicios(): EstadoMicroservicios = coroutineScope {
         val host = dataStore.obtenerBackendHost().first()
-        val u = async { runCatching { RetrofitProvider.usuariosApi(host).health().status == "UP" }.getOrDefault(false) }
-        val c = async { runCatching { RetrofitProvider.catalogoApi(host).health().status == "UP" }.getOrDefault(false) }
-        val t = async { runCatching { RetrofitProvider.trasladosApi(host).health().status == "UP" }.getOrDefault(false) }
+        val u = async {
+            try {
+                usuariosApiFactory(host).health().status == "UP"
+            } catch (_: IOException) {
+                false
+            } catch (_: HttpException) {
+                false
+            }
+        }
+        val c = async {
+            try {
+                catalogoApiFactory(host).health().status == "UP"
+            } catch (_: IOException) {
+                false
+            } catch (_: HttpException) {
+                false
+            }
+        }
+        val t = async {
+            try {
+                trasladosApiFactory(host).health().status == "UP"
+            } catch (_: IOException) {
+                false
+            } catch (_: HttpException) {
+                false
+            }
+        }
         EstadoMicroservicios(
             usuariosUp = u.await(),
             catalogoUp = c.await(),
@@ -301,7 +649,6 @@ class TeqRutaRepositoryImpl(
         traslado: Traslado,
         modoOnline: Boolean
     ): Pair<Traslado, String> {
-        // 1. Siempre guardamos primero en Room (garantía offline-first, cero pérdida de datos)
         val localInicial = traslado.copy(sincronizado = false)
         trasladoDao.insertar(localInicial.toEntity())
 
@@ -309,10 +656,9 @@ class TeqRutaRepositoryImpl(
             return localInicial to "Traslado guardado en Room (Modo Sin Conexión)."
         }
 
-        // 2. Intentar sincronizar inmediatamente con ms-traslados (:8083)
         val host = dataStore.obtenerBackendHost().first()
         return try {
-            val respuesta = RetrofitProvider.trasladosApi(host).registrarTraslado(localInicial.toRequestDto())
+            val respuesta = trasladosApiFactory(host).registrarTraslado(localInicial.toRequestDto())
             val sincronizado = localInicial.copy(
                 remoteId = respuesta.id,
                 costoCombustible = respuesta.costoCombustible,
@@ -322,8 +668,12 @@ class TeqRutaRepositoryImpl(
             )
             trasladoDao.insertar(sincronizado.toEntity())
             sincronizado to "Traslado registrado en Room y sincronizado con Spring Boot (ID #${respuesta.id})."
-        } catch (_: Exception) {
+        } catch (_: SocketTimeoutException) {
+            localInicial to "Guardado en Room (tiempo agotado al contactar ms-traslados; quedará pendiente)."
+        } catch (_: IOException) {
             localInicial to "Guardado en Room (pendiente de sincronizar: backend no disponible)."
+        } catch (e: HttpException) {
+            localInicial to "Guardado en Room (error servidor HTTP ${e.code()}; pendiente de sincronizar)."
         }
     }
 
@@ -332,7 +682,7 @@ class TeqRutaRepositoryImpl(
         val pendientes = trasladoDao.obtenerNoSincronizados().map { it.toDomain() }
 
         return try {
-            val api = RetrofitProvider.trasladosApi(host)
+            val api = trasladosApiFactory(host)
             var count = 0
             if (pendientes.isNotEmpty()) {
                 val lote = pendientes.map { it.toRequestDto() }
@@ -343,7 +693,6 @@ class TeqRutaRepositoryImpl(
                 }
                 count = respuestas.size
             }
-            // Refrescar catálogo y traslados del servidor
             refrescarDesdeMicroservicios()
             val msg = if (count > 0) {
                 "¡Sincronización exitosa! $count traslado(s) enviados a Spring Boot."
@@ -351,10 +700,22 @@ class TeqRutaRepositoryImpl(
                 "Conectado a Spring Boot. Todos los datos están al día."
             }
             SyncOperationResult(sincronizados = count, mensaje = msg, exitoRemoto = true)
-        } catch (_: Exception) {
+        } catch (_: SocketTimeoutException) {
+            SyncOperationResult(
+                sincronizados = 0,
+                mensaje = "Tiempo agotado con Spring Boot ($host:8083). Tus ${pendientes.size} viaje(s) siguen en Room.",
+                exitoRemoto = false
+            )
+        } catch (_: IOException) {
             SyncOperationResult(
                 sincronizados = 0,
                 mensaje = "No se pudo conectar con Spring Boot ($host:8083). Tus ${pendientes.size} viaje(s) siguen respaldados en Room.",
+                exitoRemoto = false
+            )
+        } catch (e: HttpException) {
+            SyncOperationResult(
+                sincronizados = 0,
+                mensaje = "Error HTTP ${e.code()} al sincronizar con Spring Boot.",
                 exitoRemoto = false
             )
         }
@@ -371,12 +732,16 @@ class TeqRutaRepositoryImpl(
         val host = dataStore.obtenerBackendHost().first()
 
         if (online && entidad?.remoteId != null) {
-            runCatching {
-                RetrofitProvider.trasladosApi(host).actualizarValidacion(
+            try {
+                trasladosApiFactory(host).actualizarValidacion(
                     id = entidad.remoteId,
                     request = ValidacionRequestDto(nuevoEstado, observacion)
                 )
                 return "Traslado marcado como '$nuevoEstado' (actualizado en Spring Boot)."
+            } catch (_: IOException) {
+                // Queda actualizado en Room
+            } catch (_: HttpException) {
+                // Queda actualizado en Room
             }
         }
         return "Traslado marcado como '$nuevoEstado' en base local Room."
@@ -389,9 +754,13 @@ class TeqRutaRepositoryImpl(
         val host = dataStore.obtenerBackendHost().first()
 
         if (online && entidad?.remoteId != null) {
-            runCatching {
-                RetrofitProvider.trasladosApi(host).eliminarTraslado(entidad.remoteId)
+            try {
+                trasladosApiFactory(host).eliminarTraslado(entidad.remoteId)
                 return "Traslado eliminado local y remotamente."
+            } catch (_: IOException) {
+                // Eliminado localmente
+            } catch (_: HttpException) {
+                // Eliminado localmente
             }
         }
         return "Traslado eliminado del registro local."
@@ -402,8 +771,8 @@ class TeqRutaRepositoryImpl(
         val host = dataStore.obtenerBackendHost().first()
 
         if (online) {
-            runCatching {
-                val creado = RetrofitProvider.catalogoApi(host).crearDestino(
+            try {
+                val creado = catalogoApiFactory(host).crearDestino(
                     DestinoDto(
                         nombre = destino.nombre,
                         ciudad = destino.ciudad,
@@ -415,6 +784,10 @@ class TeqRutaRepositoryImpl(
                 )
                 destinoDao.insertar(destino.copy(id = creado.id ?: 0L).toEntity())
                 return "Cliente '${destino.nombre}' guardado en Room y ms-catalogo."
+            } catch (_: IOException) {
+                // Fallback local
+            } catch (_: HttpException) {
+                // Fallback local
             }
         }
         destinoDao.insertar(destino.toEntity())
@@ -422,16 +795,28 @@ class TeqRutaRepositoryImpl(
     }
 
     override suspend fun eliminarDestino(destino: Destino): String {
-        if (destinoDao.contar() <= 1) {
-            return "Debe mantenerse al menos 1 destino en el catastro."
+        return try {
+            if (destinoDao.contar() <= 1) {
+                throw TeqRutaException.ReglaNegocioException(
+                    "Debe mantenerse al menos 1 destino en el catastro."
+                )
+            }
+            destinoDao.eliminarPorId(destino.id)
+            val online = dataStore.obtenerModoOnline().first()
+            val host = dataStore.obtenerBackendHost().first()
+            if (online && destino.id > 0L) {
+                try {
+                    catalogoApiFactory(host).eliminarDestino(destino.id)
+                } catch (_: IOException) {
+                    // Eliminado localmente
+                } catch (_: HttpException) {
+                    // Eliminado localmente
+                }
+            }
+            "Destino '${destino.nombre}' eliminado."
+        } catch (e: TeqRutaException.ReglaNegocioException) {
+            e.message
         }
-        destinoDao.eliminarPorId(destino.id)
-        val online = dataStore.obtenerModoOnline().first()
-        val host = dataStore.obtenerBackendHost().first()
-        if (online && destino.id > 0L) {
-            runCatching { RetrofitProvider.catalogoApi(host).eliminarDestino(destino.id) }
-        }
-        return "Destino '${destino.nombre}' eliminado."
     }
 
     override suspend fun actualizarTarifa(precio: Int, fuente: String): String {
@@ -439,9 +824,13 @@ class TeqRutaRepositoryImpl(
         val online = dataStore.obtenerModoOnline().first()
         val host = dataStore.obtenerBackendHost().first()
         if (online) {
-            runCatching {
-                RetrofitProvider.catalogoApi(host).actualizarTarifa(TarifaUpdateRequestDto(precio, fuente))
+            try {
+                catalogoApiFactory(host).actualizarTarifa(TarifaUpdateRequestDto(precio, fuente))
                 return "Tarifa actualizada a ${Validadores.formatearClp(precio)}/L (sincronizada con ms-catalogo)."
+            } catch (_: IOException) {
+                // Guardado en DataStore
+            } catch (_: HttpException) {
+                // Guardado en DataStore
             }
         }
         return "Tarifa actualizada localmente a ${Validadores.formatearClp(precio)}/L."
@@ -468,7 +857,19 @@ class TeqRutaRepositoryImpl(
                 indicadores = indicadores,
                 mensaje = "Indicadores actualizados desde mindicador.cl (UF: ${Validadores.formatearClp(uf.toInt())} · USD: ${Validadores.formatearClp(dolar.toInt())})"
             )
-        } catch (_: Exception) {
+        } catch (_: IOException) {
+            val cache = dataStore.obtenerIndicadoresCache().first()
+            IndicadoresResult(
+                indicadores = cache,
+                mensaje = "Sin acceso de red a mindicador.cl. Mostrando últimos valores en caché."
+            )
+        } catch (e: HttpException) {
+            val cache = dataStore.obtenerIndicadoresCache().first()
+            IndicadoresResult(
+                indicadores = cache,
+                mensaje = "mindicador.cl respondió HTTP ${e.code()}. Mostrando valores en caché."
+            )
+        } catch (_: RuntimeException) {
             val cache = dataStore.obtenerIndicadoresCache().first()
             IndicadoresResult(
                 indicadores = cache,
@@ -490,7 +891,25 @@ class TeqRutaRepositoryImpl(
                 ubicacion = ubicacion,
                 esEnVivo = true
             )
-        } catch (_: Exception) {
+        } catch (_: IOException) {
+            ClimaRuta(
+                temperaturaC = 0.0,
+                velocidadVientoKmh = 0.0,
+                codigoClima = -1,
+                descripcion = "Clima no disponible sin conexión",
+                ubicacion = ubicacion,
+                esEnVivo = false
+            )
+        } catch (_: HttpException) {
+            ClimaRuta(
+                temperaturaC = 0.0,
+                velocidadVientoKmh = 0.0,
+                codigoClima = -1,
+                descripcion = "Servicio Open-Meteo temporalmente no disponible",
+                ubicacion = ubicacion,
+                esEnVivo = false
+            )
+        } catch (_: RuntimeException) {
             ClimaRuta(
                 temperaturaC = 0.0,
                 velocidadVientoKmh = 0.0,

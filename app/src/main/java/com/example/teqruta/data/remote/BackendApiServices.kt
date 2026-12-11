@@ -15,6 +15,33 @@ interface UsuariosApiService {
 
     @POST("api/auth/login")
     suspend fun login(@Body request: LoginRequestDto): Response<AuthResponseDto>
+
+    @POST("api/auth/register")
+    suspend fun register(@Body request: RegisterRequestDto): Response<AuthResponseDto>
+
+    @POST("api/auth/recover/solicitar")
+    suspend fun solicitarRecuperacion(@Body request: RecoverSolicitarRequestDto): Response<RecoverResponseDto>
+
+    @POST("api/auth/recover")
+    suspend fun confirmarRecuperacion(@Body request: RecoverConfirmRequestDto): Response<RecoverResponseDto>
+
+    @GET("api/usuarios")
+    suspend fun listarUsuarios(): List<UsuarioResumenDto>
+
+    @PUT("api/usuarios/{id}")
+    suspend fun actualizarUsuario(
+        @Path("id") id: Long,
+        @Body request: UpdatePerfilRequestDto
+    ): Response<UsuarioResumenDto>
+
+    @PATCH("api/usuarios/{id}/perfil")
+    suspend fun cambiarPerfil(
+        @Path("id") id: Long,
+        @Body body: Map<String, String>
+    ): Response<UsuarioResumenDto>
+
+    @DELETE("api/usuarios/{id}")
+    suspend fun eliminarUsuario(@Path("id") id: Long): Response<Unit>
 }
 
 interface CatalogoApiService {

@@ -4,20 +4,27 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.teqruta.data.SesionGuardada
 import com.example.teqruta.data.TeqRutaDataStore
 import com.example.teqruta.data.local.TeqRutaDatabase
 import com.example.teqruta.data.repository.TeqRutaRepository
 import com.example.teqruta.data.repository.TeqRutaRepositoryImpl
 import com.example.teqruta.model.ClimaRuta
+import com.example.teqruta.model.ColaboradorResumen
 import com.example.teqruta.model.Destino
 import com.example.teqruta.model.DestinoFormErrores
 import com.example.teqruta.model.EstadoMicroservicios
 import com.example.teqruta.model.IndicadoresEconomicos
 import com.example.teqruta.model.LoginUiState
+import com.example.teqruta.model.PerfilUiState
+import com.example.teqruta.model.RecuperarClaveUiState
+import com.example.teqruta.model.RegistroUiState
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.TrasladoUiState
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.model.Vehiculo
+import com.example.teqruta.model.aVehiculoFlota
 import com.example.teqruta.navigation.NavigationEvent
 import com.example.teqruta.navigation.Screen
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +53,9 @@ class TeqRutaViewModel(
     private val _autenticando = MutableStateFlow(false)
     val autenticando: StateFlow<Boolean> = _autenticando.asStateFlow()
 
+    private val _procesandoAuthSecundaria = MutableStateFlow(false)
+    val procesandoAuthSecundaria: StateFlow<Boolean> = _procesandoAuthSecundaria.asStateFlow()
+
     private val _sincronizando = MutableStateFlow(false)
     val sincronizando: StateFlow<Boolean> = _sincronizando.asStateFlow()
 
@@ -54,6 +64,18 @@ class TeqRutaViewModel(
 
     private val _errorLoginGeneral = MutableStateFlow<String?>(null)
     val errorLoginGeneral: StateFlow<String?> = _errorLoginGeneral.asStateFlow()
+
+    private val _errorRegistroGeneral = MutableStateFlow<String?>(null)
+    val errorRegistroGeneral: StateFlow<String?> = _errorRegistroGeneral.asStateFlow()
+
+    private val _errorRecuperarGeneral = MutableStateFlow<String?>(null)
+    val errorRecuperarGeneral: StateFlow<String?> = _errorRecuperarGeneral.asStateFlow()
+
+    private val _mensajeRecuperarExito = MutableStateFlow<String?>(null)
+    val mensajeRecuperarExito: StateFlow<String?> = _mensajeRecuperarExito.asStateFlow()
+
+    private val _errorPerfilGeneral = MutableStateFlow<String?>(null)
+    val errorPerfilGeneral: StateFlow<String?> = _errorPerfilGeneral.asStateFlow()
 
     // Eventos efímeros para SnackbarHost (evita solapamiento de mensajes)
     private val _eventosSnackbar = MutableSharedFlow<String>(extraBufferCapacity = 5)
@@ -121,6 +143,18 @@ class TeqRutaViewModel(
     private val _loginState = MutableStateFlow(LoginUiState())
     val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
 
+    private val _registroState = MutableStateFlow(RegistroUiState())
+    val registroState: StateFlow<RegistroUiState> = _registroState.asStateFlow()
+
+    private val _recuperarState = MutableStateFlow(RecuperarClaveUiState())
+    val recuperarState: StateFlow<RecuperarClaveUiState> = _recuperarState.asStateFlow()
+
+    private val _perfilState = MutableStateFlow(PerfilUiState())
+    val perfilState: StateFlow<PerfilUiState> = _perfilState.asStateFlow()
+
+    private val _colaboradores = MutableStateFlow<List<ColaboradorResumen>>(emptyList())
+    val colaboradores: StateFlow<List<ColaboradorResumen>> = _colaboradores.asStateFlow()
+
     private val _trasladoForm = MutableStateFlow(TrasladoUiState())
     val trasladoForm: StateFlow<TrasladoUiState> = _trasladoForm.asStateFlow()
 
@@ -136,6 +170,9 @@ class TeqRutaViewModel(
     private val _estadoMicroservicios = MutableStateFlow(EstadoMicroservicios())
     val estadoMicroservicios: StateFlow<EstadoMicroservicios> = _estadoMicroservicios.asStateFlow()
 
+    /** Rol activo resuelto mediante polimorfismo POO (4 roles diferenciados). */
+    fun obtenerRolActual(): RolTeqmed = RolTeqmed.desdeNombre(_loginState.value.perfil)
+
     init {
         inicializar()
     }
@@ -144,16 +181,17 @@ class TeqRutaViewModel(
         viewModelScope.launch {
             repository.inicializarDatos()
 
-            // Cargar sesión previa y caché de indicadores
             val sesion = repository.observarSesion().first()
             if (sesion.nombre.isNotBlank() || sesion.correo.isNotBlank()) {
+                val rolNormalizado = RolTeqmed.desdeNombre(sesion.perfil).nombreOficial
                 _loginState.update {
                     it.copy(
                         nombre = sesion.nombre,
                         correo = sesion.correo,
-                        perfil = sesion.perfil
+                        perfil = rolNormalizado
                     )
                 }
+                sincronizarEstadoPerfilDesdeSesion(sesion.copy(perfil = rolNormalizado))
             }
             _indicadores.value = repository.observarIndicadoresCache().first()
 
@@ -164,7 +202,6 @@ class TeqRutaViewModel(
 
             _cargando.value = false
 
-            // Consultas iniciales no bloqueantes a microservicios y APIs externas
             verificarMicroservicios()
             consultarIndicadoresExternos(silencioso = true)
             if (primerDestino != null) {
@@ -173,12 +210,24 @@ class TeqRutaViewModel(
         }
     }
 
+    private fun sincronizarEstadoPerfilDesdeSesion(sesion: SesionGuardada) {
+        _perfilState.value = PerfilUiState(
+            usuarioId = sesion.usuarioId,
+            nombre = sesion.nombre,
+            correo = sesion.correo,
+            telefono = sesion.telefono,
+            cargo = sesion.cargo,
+            perfil = RolTeqmed.desdeNombre(sesion.perfil).nombreOficial,
+            fotoPerfilUri = sesion.fotoPerfilUri
+        )
+    }
+
     private fun emitirAviso(mensaje: String) {
         _eventosSnackbar.tryEmit(mensaje)
     }
 
     // =========================================================================
-    // 1. AUTENTICACIÓN Y PERFIL
+    // 1. AUTENTICACIÓN, REGISTRO, RECUPERACIÓN Y PERFIL (4 ROLES)
     // =========================================================================
 
     fun onNombreLoginChange(valor: String) {
@@ -197,12 +246,39 @@ class TeqRutaViewModel(
     }
 
     fun onPerfilChange(nuevoPerfil: String) {
-        _loginState.update { it.copy(perfil = nuevoPerfil) }
-        viewModelScope.launch { repository.actualizarPerfilSesion(nuevoPerfil) }
+        val rolNormalizado = RolTeqmed.desdeNombre(nuevoPerfil).nombreOficial
+        _loginState.update { it.copy(perfil = rolNormalizado) }
+        _perfilState.update { it.copy(perfil = rolNormalizado) }
+        viewModelScope.launch {
+            repository.actualizarPerfilSesion(rolNormalizado)
+            if (RolTeqmed.desdeNombre(rolNormalizado).puedeGestionarUsuarios()) {
+                cargarColaboradores()
+            }
+        }
     }
 
     fun onAceptarTerminosChange(valor: Boolean) {
         _loginState.update { it.copy(aceptaTerminos = valor, errores = it.errores.copy(terminos = null)) }
+    }
+
+    fun autocompletarDemoPorRol(rol: RolTeqmed) {
+        val (nombre, correo) = when (rol) {
+            RolTeqmed.Tecnico -> "Nicolás Ruiz" to "n.ruiz@teqmed.cl"
+            RolTeqmed.JefeTecnico -> "Camila Soto" to "c.soto@teqmed.cl"
+            RolTeqmed.Finanzas -> "Rodrigo Paredes" to "finanzas@teqmed.cl"
+            RolTeqmed.Administrador -> "Dirección TEQMED" to "admin@teqmed.cl"
+        }
+        _errorLoginGeneral.value = null
+        _loginState.update {
+            it.copy(
+                nombre = nombre,
+                correo = correo,
+                clave = "123456",
+                perfil = rol.nombreOficial,
+                aceptaTerminos = true,
+                errores = com.example.teqruta.model.LoginErrores()
+            )
+        }
     }
 
     fun validarLoginLocal(): Boolean {
@@ -225,6 +301,15 @@ class TeqRutaViewModel(
             )
             _autenticando.value = false
             if (resultado.exitoso) {
+                resultado.sesion?.let { ses ->
+                    _loginState.update {
+                        it.copy(nombre = ses.nombre, correo = ses.correo, perfil = ses.perfil)
+                    }
+                    sincronizarEstadoPerfilDesdeSesion(ses)
+                }
+                if (obtenerRolActual().puedeGestionarUsuarios()) {
+                    cargarColaboradores()
+                }
                 emitirAviso(resultado.mensaje)
                 onExito()
             } else {
@@ -237,7 +322,261 @@ class TeqRutaViewModel(
         viewModelScope.launch {
             repository.cerrarSesion()
             _loginState.update { it.copy(clave = "", aceptaTerminos = false) }
+            _colaboradores.value = emptyList()
             onDone()
+        }
+    }
+
+    // --- Registro de usuarios ---
+
+    fun onNombreRegistroChange(v: String) {
+        _errorRegistroGeneral.value = null
+        _registroState.update { it.copy(nombre = v, errores = it.errores.copy(nombre = null)) }
+    }
+
+    fun onCorreoRegistroChange(v: String) {
+        _errorRegistroGeneral.value = null
+        _registroState.update { it.copy(correo = v, errores = it.errores.copy(correo = null)) }
+    }
+
+    fun onTelefonoRegistroChange(v: String) {
+        _registroState.update { it.copy(telefono = v, errores = it.errores.copy(telefono = null)) }
+    }
+
+    fun onCargoRegistroChange(v: String) {
+        _registroState.update { it.copy(cargo = v) }
+    }
+
+    fun onPerfilRegistroChange(rol: RolTeqmed) {
+        _registroState.update { it.copy(perfil = rol.nombreOficial) }
+    }
+
+    fun onClaveRegistroChange(v: String) {
+        _registroState.update { it.copy(clave = v, errores = it.errores.copy(clave = null, confirmarClave = null)) }
+    }
+
+    fun onConfirmarClaveRegistroChange(v: String) {
+        _registroState.update { it.copy(confirmarClave = v, errores = it.errores.copy(confirmarClave = null)) }
+    }
+
+    fun onTerminosRegistroChange(v: Boolean) {
+        _registroState.update { it.copy(aceptaTerminos = v, errores = it.errores.copy(terminos = null)) }
+    }
+
+    fun registrarNuevoUsuario(onExito: () -> Unit): Boolean {
+        val state = _registroState.value
+        val errores = Validadores.validarRegistro(state)
+        _registroState.update { it.copy(errores = errores) }
+        if (Validadores.tieneErrores(errores)) return false
+
+        viewModelScope.launch {
+            _procesandoAuthSecundaria.value = true
+            _errorRegistroGeneral.value = null
+            val res = repository.registrarUsuario(
+                nombre = state.nombre,
+                correo = state.correo,
+                clave = state.clave,
+                perfil = state.perfil,
+                telefono = state.telefono,
+                cargo = state.cargo
+            )
+            _procesandoAuthSecundaria.value = false
+            if (res.exitoso) {
+                val ses = res.sesion ?: SesionGuardada(
+                    activa = true,
+                    nombre = state.nombre.trim(),
+                    correo = state.correo.trim().lowercase(),
+                    perfil = state.perfil,
+                    telefono = state.telefono.trim(),
+                    cargo = state.cargo.trim()
+                )
+                _loginState.update {
+                    it.copy(
+                        nombre = ses.nombre,
+                        correo = ses.correo,
+                        clave = "",
+                        perfil = ses.perfil,
+                        aceptaTerminos = true
+                    )
+                }
+                sincronizarEstadoPerfilDesdeSesion(ses)
+                _registroState.value = RegistroUiState()
+                emitirAviso(res.mensaje)
+                onExito()
+            } else {
+                _errorRegistroGeneral.value = res.mensaje
+            }
+        }
+        return true
+    }
+
+    // --- Recuperación de contraseña ---
+
+    fun onCorreoRecuperarChange(v: String) {
+        _errorRecuperarGeneral.value = null
+        _mensajeRecuperarExito.value = null
+        _recuperarState.update { it.copy(correo = v, errores = it.errores.copy(correo = null)) }
+    }
+
+    fun onCodigoRecuperarChange(v: String) {
+        val limpio = v.filter { it.isDigit() }.take(6)
+        _errorRecuperarGeneral.value = null
+        _recuperarState.update { it.copy(codigo = limpio, errores = it.errores.copy(codigo = null)) }
+    }
+
+    fun onNuevaClaveRecuperarChange(v: String) {
+        _errorRecuperarGeneral.value = null
+        _recuperarState.update {
+            it.copy(nuevaClave = v, errores = it.errores.copy(nuevaClave = null, confirmarClave = null))
+        }
+    }
+
+    fun onConfirmarClaveRecuperarChange(v: String) {
+        _errorRecuperarGeneral.value = null
+        _recuperarState.update { it.copy(confirmarClave = v, errores = it.errores.copy(confirmarClave = null)) }
+    }
+
+    fun reiniciarFlujoRecuperacion() {
+        _recuperarState.value = RecuperarClaveUiState()
+        _errorRecuperarGeneral.value = null
+        _mensajeRecuperarExito.value = null
+    }
+
+    fun solicitarCodigoRecuperacion(): Boolean {
+        val correo = _recuperarState.value.correo
+        val errores = Validadores.validarSolicitudRecuperacion(correo)
+        _recuperarState.update { it.copy(errores = errores) }
+        if (errores.correo != null) return false
+
+        viewModelScope.launch {
+            _procesandoAuthSecundaria.value = true
+            _errorRecuperarGeneral.value = null
+            _mensajeRecuperarExito.value = null
+            val res = repository.solicitarRecuperacionClave(correo)
+            _procesandoAuthSecundaria.value = false
+            if (res.exitoso) {
+                _recuperarState.update {
+                    it.copy(
+                        codigoSolicitado = true,
+                        codigoDemoRecibido = res.codigoDemo,
+                        codigo = res.codigoDemo ?: it.codigo
+                    )
+                }
+                _mensajeRecuperarExito.value = res.mensaje
+                emitirAviso(res.mensaje)
+            } else {
+                _errorRecuperarGeneral.value = res.mensaje
+            }
+        }
+        return true
+    }
+
+    fun confirmarRecuperacion(onExito: () -> Unit): Boolean {
+        val state = _recuperarState.value
+        val errores = Validadores.validarRestablecerClave(state)
+        _recuperarState.update { it.copy(errores = errores) }
+        if (Validadores.tieneErrores(errores)) return false
+
+        viewModelScope.launch {
+            _procesandoAuthSecundaria.value = true
+            _errorRecuperarGeneral.value = null
+            val res = repository.confirmarRecuperacionClave(
+                correo = state.correo,
+                codigo = state.codigo,
+                nuevaClave = state.nuevaClave
+            )
+            _procesandoAuthSecundaria.value = false
+            if (res.exitoso) {
+                _loginState.update { it.copy(correo = state.correo.trim(), clave = "") }
+                emitirAviso(res.mensaje)
+                reiniciarFlujoRecuperacion()
+                onExito()
+            } else {
+                _errorRecuperarGeneral.value = res.mensaje
+            }
+        }
+        return true
+    }
+
+    // --- Modificación de perfil y gestión de usuarios (Admin) ---
+
+    fun onNombrePerfilChange(v: String) {
+        _errorPerfilGeneral.value = null
+        _perfilState.update { it.copy(nombre = v, errores = it.errores.copy(nombre = null)) }
+    }
+
+    fun onTelefonoPerfilChange(v: String) {
+        _errorPerfilGeneral.value = null
+        _perfilState.update { it.copy(telefono = v, errores = it.errores.copy(telefono = null)) }
+    }
+
+    fun onCargoPerfilChange(v: String) {
+        _errorPerfilGeneral.value = null
+        _perfilState.update { it.copy(cargo = v, errores = it.errores.copy(cargo = null)) }
+    }
+
+    fun onNuevaClavePerfilChange(v: String) {
+        _errorPerfilGeneral.value = null
+        _perfilState.update {
+            it.copy(nuevaClave = v, errores = it.errores.copy(nuevaClave = null, confirmarNuevaClave = null))
+        }
+    }
+
+    fun onConfirmarNuevaClavePerfilChange(v: String) {
+        _errorPerfilGeneral.value = null
+        _perfilState.update { it.copy(confirmarNuevaClave = v, errores = it.errores.copy(confirmarNuevaClave = null)) }
+    }
+
+    fun onFotoPerfilCapturada(uri: String) {
+        _perfilState.update { it.copy(fotoPerfilUri = uri) }
+    }
+
+    fun guardarCambiosPerfil(): Boolean {
+        val state = _perfilState.value
+        val errores = Validadores.validarPerfil(state)
+        _perfilState.update { it.copy(errores = errores) }
+        if (Validadores.tieneErrores(errores)) return false
+
+        viewModelScope.launch {
+            _procesandoAuthSecundaria.value = true
+            _errorPerfilGeneral.value = null
+            val res = repository.actualizarPerfilUsuario(
+                nombre = state.nombre,
+                telefono = state.telefono,
+                cargo = state.cargo,
+                perfil = state.perfil,
+                fotoPerfilUri = state.fotoPerfilUri,
+                nuevaClave = state.nuevaClave.takeIf { it.isNotBlank() }
+            )
+            _procesandoAuthSecundaria.value = false
+            if (res.exitoso) {
+                res.sesion?.let { ses ->
+                    _loginState.update { it.copy(nombre = ses.nombre, perfil = ses.perfil) }
+                    sincronizarEstadoPerfilDesdeSesion(ses)
+                }
+                emitirAviso(res.mensaje)
+            } else {
+                _errorPerfilGeneral.value = res.mensaje
+            }
+        }
+        return true
+    }
+
+    fun cargarColaboradores() {
+        viewModelScope.launch {
+            _colaboradores.value = repository.listarColaboradores()
+        }
+    }
+
+    fun cambiarRolColaborador(usuarioId: Long, nuevoRol: RolTeqmed) {
+        if (!obtenerRolActual().puedeGestionarUsuarios()) {
+            emitirAviso("Solo el rol Administrador puede cambiar roles de colaboradores.")
+            return
+        }
+        viewModelScope.launch {
+            val msg = repository.cambiarRolColaborador(usuarioId, nuevoRol.nombreOficial)
+            emitirAviso(msg)
+            cargarColaboradores()
         }
     }
 
@@ -285,7 +624,7 @@ class TeqRutaViewModel(
     }
 
     // =========================================================================
-    // 3. FORMULARIO Y REGISTRO DE TRASLADO
+    // 3. FORMULARIO Y REGISTRO DE TRASLADO (CON POLIMORFISMO VEHICULO FLOTA)
     // =========================================================================
 
     fun onDestinoSeleccionado(index: Int) {
@@ -336,6 +675,10 @@ class TeqRutaViewModel(
     }
 
     fun validarYGuardarTraslado(onGuardado: () -> Unit = {}): Boolean {
+        if (!obtenerRolActual().puedeRegistrarTraslados()) {
+            emitirAviso("Tu rol (${obtenerRolActual().nombreOficial}) es solo de consulta financiera; no registra traslados.")
+            return false
+        }
         val form = _trasladoForm.value
         val errores = Validadores.validarTraslado(form)
         _trasladoForm.update { it.copy(errores = errores) }
@@ -347,15 +690,12 @@ class TeqRutaViewModel(
 
         val destino = listaDestinos.getOrElse(form.destinoIndex) { listaDestinos.first() }
         val vehiculo = listaVehiculos.getOrElse(form.vehiculoIndex) { listaVehiculos.first() }
+        val vehiculoFlota = vehiculo.aVehiculoFlota() // Polimorfismo POO
         val tarifaActual = tarifaCombustible.value
         val kmFinal = form.kmDeclarados.toInt()
         val peajeFinal = form.peaje.toInt()
 
-        val costoComb = Traslado.calcularCostoCombustible(
-            kmDeclarados = kmFinal,
-            rendimientoKmLitro = vehiculo.rendimientoKmLitro,
-            tarifaPorLitro = tarifaActual
-        )
+        val costoComb = vehiculoFlota.calcularCostoCombustible(kmFinal, tarifaActual)
         val costoTotal = costoComb + peajeFinal
         val desviacion = Traslado.detectarDesviacion(kmFinal, destino.distanciaOficialKm)
         val nombreTecnico = _loginState.value.nombre.ifBlank { "Técnico Terreno" }
@@ -364,8 +704,8 @@ class TeqRutaViewModel(
         val nuevoTraslado = Traslado(
             id = System.currentTimeMillis(),
             tecnico = nombreTecnico,
-            vehiculo = vehiculo.nombre,
-            tipoVehiculo = vehiculo.tipo,
+            vehiculo = vehiculoFlota.nombre,
+            tipoVehiculo = vehiculoFlota.tipo,
             destino = destino.nombre,
             ciudad = destino.ciudad,
             horaInicio = form.horaInicio.trim(),
@@ -374,7 +714,7 @@ class TeqRutaViewModel(
             kmDeclarados = kmFinal,
             peaje = peajeFinal,
             tarifaCombustible = tarifaActual,
-            rendimientoKmLitro = vehiculo.rendimientoKmLitro,
+            rendimientoKmLitro = vehiculoFlota.rendimientoKmLitro,
             costoCombustible = costoComb,
             costoTotal = costoTotal,
             tieneDesviacion = desviacion,
@@ -408,6 +748,10 @@ class TeqRutaViewModel(
         nuevoEstado: String,
         observacion: String = ""
     ) {
+        if (!obtenerRolActual().puedeValidarTraslados()) {
+            emitirAviso("Solo Jefe Técnico o Administrador pueden validar u observar traslados.")
+            return
+        }
         viewModelScope.launch {
             val msg = repository.actualizarValidacion(idTraslado, nuevoEstado, observacion)
             emitirAviso(msg)
@@ -415,6 +759,10 @@ class TeqRutaViewModel(
     }
 
     fun eliminarTraslado(idTraslado: Long, onEliminado: () -> Unit = {}) {
+        if (!obtenerRolActual().puedeEliminarTraslados()) {
+            emitirAviso("Tu rol (${obtenerRolActual().nombreOficial}) no tiene permiso para eliminar traslados.")
+            return
+        }
         viewModelScope.launch {
             val msg = repository.eliminarTraslado(idTraslado)
             emitirAviso(msg)
@@ -436,7 +784,6 @@ class TeqRutaViewModel(
             _indicadores.value = res.indicadores
 
             if (ajustarTarifaSugerida && res.indicadores.esEnVivo) {
-                // Tarifa referencial indexada al dólar observado (estimación transparente para demo)
                 val precioReferencial = (res.indicadores.dolarValor * 1.32)
                     .roundToInt()
                     .coerceIn(1150, 1650)
@@ -463,6 +810,9 @@ class TeqRutaViewModel(
     }
 
     fun guardarTarifaManual(nuevoPrecioTexto: String): String? {
+        if (!obtenerRolActual().puedeAdministrarCatalogo()) {
+            return "Solo el rol Administrador puede modificar la tarifa centralizada."
+        }
         val error = Validadores.validarTarifa(nuevoPrecioTexto)
         if (error != null) return error
         val precio = nuevoPrecioTexto.toInt()
@@ -483,6 +833,10 @@ class TeqRutaViewModel(
         kmTexto: String,
         peajeTexto: String
     ): Boolean {
+        if (!obtenerRolActual().puedeAdministrarCatalogo()) {
+            emitirAviso("Solo el rol Administrador puede modificar el catastro de clientes.")
+            return false
+        }
         val errores = Validadores.validarDestino(nombre, ciudad, kmTexto, peajeTexto)
         _destinoErrores.value = errores
         if (Validadores.tieneErrores(errores)) return false
@@ -501,6 +855,10 @@ class TeqRutaViewModel(
     }
 
     fun eliminarDestino(destino: Destino) {
+        if (!obtenerRolActual().puedeAdministrarCatalogo()) {
+            emitirAviso("Solo el rol Administrador puede eliminar destinos del catastro.")
+            return
+        }
         viewModelScope.launch {
             val msg = repository.eliminarDestino(destino)
             emitirAviso(msg)

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.model.Validadores
 import com.example.teqruta.navigation.Screen
 import com.example.teqruta.ui.theme.NaranjaOffline
@@ -67,7 +68,8 @@ fun HistorialTrasladosScreen(
     var busqueda by rememberSaveable { mutableStateOf("") }
     var filtroActivo by rememberSaveable { mutableStateOf("Todos") }
 
-    val puedeValidar = loginState.perfil == "Jefe Técnico" || loginState.perfil == "Admin / Finanzas"
+    val rolActual = RolTeqmed.desdeNombre(loginState.perfil)
+    val puedeValidar = rolActual.puedeValidarTraslados()
     val filtros = listOf("Todos", "Pendiente", "Validado", "Observado", "Desviación", "Offline")
 
     val filtrados = remember(traslados, busqueda, filtroActivo) {
@@ -95,8 +97,8 @@ fun HistorialTrasladosScreen(
                 Column {
                     Text("Traslados y Revisión")
                     Text(
-                        text = if (puedeValidar) "Perfil ${loginState.perfil}: auditoría habilitada"
-                        else "Perfil Técnico (toca un viaje para ver detalle)",
+                        text = if (puedeValidar) "Rol ${rolActual.nombreOficial}: auditoría habilitada"
+                        else "Rol ${rolActual.nombreOficial}: modo consulta (toca un viaje para ver detalle)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

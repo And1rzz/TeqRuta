@@ -7,9 +7,14 @@ object Validadores {
 
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val HORA_REGEX = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
+    private val TELEFONO_REGEX = Regex("^\\+?[0-9\\s-]{8,15}$")
 
     fun esEmailValido(correo: String): Boolean {
         return EMAIL_REGEX.matches(correo.trim())
+    }
+
+    fun esTelefonoValido(telefono: String): Boolean {
+        return telefono.isBlank() || TELEFONO_REGEX.matches(telefono.trim())
     }
 
     fun esHoraValida(hora: String): Boolean {
@@ -54,6 +59,126 @@ object Validadores {
 
     fun tieneErrores(errores: LoginErrores): Boolean {
         return listOfNotNull(errores.nombre, errores.correo, errores.clave, errores.terminos).isNotEmpty()
+    }
+
+    fun validarRegistro(state: RegistroUiState): RegistroErrores {
+        return RegistroErrores(
+            nombre = when {
+                state.nombre.isBlank() -> "Ingrese su nombre completo"
+                state.nombre.trim().length < 3 -> "El nombre debe tener al menos 3 caracteres"
+                else -> null
+            },
+            correo = when {
+                state.correo.isBlank() -> "Ingrese un correo institucional"
+                !esEmailValido(state.correo) -> "Formato de correo inválido (ej. nombre@teqmed.cl)"
+                else -> null
+            },
+            telefono = if (!esTelefonoValido(state.telefono)) {
+                "Teléfono inválido (use 8 a 15 dígitos, ej. +56 9 8123 4567)"
+            } else null,
+            clave = when {
+                state.clave.isBlank() -> "Ingrese una contraseña"
+                state.clave.length < 6 -> "La contraseña debe tener al menos 6 caracteres"
+                else -> null
+            },
+            confirmarClave = when {
+                state.confirmarClave.isBlank() -> "Confirme su contraseña"
+                state.confirmarClave != state.clave -> "Las contraseñas no coinciden"
+                else -> null
+            },
+            terminos = if (!state.aceptaTerminos) {
+                "Debe aceptar la política de protección de datos (Ley 19.628)"
+            } else null
+        )
+    }
+
+    fun tieneErrores(errores: RegistroErrores): Boolean {
+        return listOfNotNull(
+            errores.nombre,
+            errores.correo,
+            errores.telefono,
+            errores.clave,
+            errores.confirmarClave,
+            errores.terminos
+        ).isNotEmpty()
+    }
+
+    fun validarSolicitudRecuperacion(correo: String): RecuperarClaveErrores {
+        return RecuperarClaveErrores(
+            correo = when {
+                correo.isBlank() -> "Ingrese el correo registrado"
+                !esEmailValido(correo) -> "Formato de correo inválido"
+                else -> null
+            }
+        )
+    }
+
+    fun validarRestablecerClave(state: RecuperarClaveUiState): RecuperarClaveErrores {
+        return RecuperarClaveErrores(
+            correo = when {
+                state.correo.isBlank() -> "Ingrese el correo registrado"
+                !esEmailValido(state.correo) -> "Formato de correo inválido"
+                else -> null
+            },
+            codigo = when {
+                state.codigo.isBlank() -> "Ingrese el código de verificación"
+                state.codigo.trim().length != 6 || !state.codigo.trim().all { it.isDigit() } ->
+                    "El código debe tener exactamente 6 dígitos"
+                else -> null
+            },
+            nuevaClave = when {
+                state.nuevaClave.isBlank() -> "Ingrese la nueva contraseña"
+                state.nuevaClave.length < 6 -> "Mínimo 6 caracteres"
+                else -> null
+            },
+            confirmarClave = when {
+                state.confirmarClave.isBlank() -> "Confirme la nueva contraseña"
+                state.confirmarClave != state.nuevaClave -> "Las contraseñas no coinciden"
+                else -> null
+            }
+        )
+    }
+
+    fun tieneErrores(errores: RecuperarClaveErrores): Boolean {
+        return listOfNotNull(
+            errores.correo,
+            errores.codigo,
+            errores.nuevaClave,
+            errores.confirmarClave
+        ).isNotEmpty()
+    }
+
+    fun validarPerfil(state: PerfilUiState): PerfilErrores {
+        val deseaCambiarClave = state.nuevaClave.isNotBlank() || state.confirmarNuevaClave.isNotBlank()
+        return PerfilErrores(
+            nombre = when {
+                state.nombre.isBlank() -> "El nombre no puede quedar vacío"
+                state.nombre.trim().length < 3 -> "Mínimo 3 caracteres"
+                else -> null
+            },
+            telefono = if (!esTelefonoValido(state.telefono)) {
+                "Formato de teléfono inválido (ej. +56 9 8123 4567)"
+            } else null,
+            cargo = if (state.cargo.isNotBlank() && state.cargo.trim().length < 3) {
+                "Indique un cargo válido (mín. 3 caracteres)"
+            } else null,
+            nuevaClave = if (deseaCambiarClave && state.nuevaClave.length < 6) {
+                "La nueva contraseña debe tener al menos 6 caracteres"
+            } else null,
+            confirmarNuevaClave = if (deseaCambiarClave && state.confirmarNuevaClave != state.nuevaClave) {
+                "Las contraseñas nuevas no coinciden"
+            } else null
+        )
+    }
+
+    fun tieneErrores(errores: PerfilErrores): Boolean {
+        return listOfNotNull(
+            errores.nombre,
+            errores.telefono,
+            errores.cargo,
+            errores.nuevaClave,
+            errores.confirmarNuevaClave
+        ).isNotEmpty()
     }
 
     fun validarTraslado(form: TrasladoUiState): TrasladoErrores {

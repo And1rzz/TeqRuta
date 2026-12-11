@@ -45,8 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.example.teqruta.model.RolTeqmed
 import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Validadores
+import com.example.teqruta.model.Vehiculo
+import com.example.teqruta.model.aVehiculoFlota
 import com.example.teqruta.ui.theme.NaranjaOffline
 import com.example.teqruta.ui.theme.RojoAlerta
 import com.example.teqruta.ui.theme.VerdeOk
@@ -78,8 +81,12 @@ fun DetalleTrasladoScreen(
     var observacion by remember(viaje.id, viaje.observacionJefatura) {
         mutableStateOf(viaje.observacionJefatura)
     }
-    val puedeValidar = loginState.perfil == "Jefe Técnico" || loginState.perfil == "Admin / Finanzas"
+    val rolActual = RolTeqmed.desdeNombre(loginState.perfil)
+    val puedeValidar = rolActual.puedeValidarTraslados()
+    val puedeEliminar = rolActual.puedeEliminarTraslados()
     val excesoPct = Traslado.porcentajeDesviacion(viaje.kmDeclarados, viaje.kmOficiales)
+    val vehiculoFlota = Vehiculo(0L, viaje.vehiculo, viaje.tipoVehiculo, viaje.rendimientoKmLitro).aVehiculoFlota()
+    val bonoDesgasteRef = vehiculoFlota.calcularBonificacionDesgaste(viaje.kmDeclarados)
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -90,8 +97,10 @@ fun DetalleTrasladoScreen(
                 }
             },
             actions = {
-                IconButton(onClick = { showDeleteDialog = true }) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Eliminar traslado", tint = MaterialTheme.colorScheme.error)
+                if (puedeEliminar) {
+                    IconButton(onClick = { showDeleteDialog = true }) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Eliminar traslado", tint = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         )
@@ -169,7 +178,15 @@ fun DetalleTrasladoScreen(
                     FilaDetalle("Tarifa aplicada", "${Validadores.formatearClp(viaje.tarifaCombustible)} / L")
                     FilaDetalle("Combustible calculado", Validadores.formatearClp(viaje.costoCombustible))
                     FilaDetalle("Peajes declarados", Validadores.formatearClp(viaje.peaje))
+                    if (bonoDesgasteRef > 0) {
+                        FilaDetalle("Bono desgaste particular ref.", Validadores.formatearClp(bonoDesgasteRef))
+                    }
                     FilaDetalle("Total final", Validadores.formatearClp(viaje.costoTotal), destacado = true)
+                    Text(
+                        text = vehiculoFlota.descripcionPolitica(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -227,7 +244,7 @@ fun DetalleTrasladoScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Cambia al perfil Jefe Técnico o Admin en Inicio para validar u observar.",
+                            text = "Tu rol actual (${rolActual.nombreOficial}) no tiene privilegios de validación. Cambia a Jefe Técnico o Administrador en Inicio.",
                             style = MaterialTheme.typography.bodySmall,
                             color = NaranjaOffline
                         )
