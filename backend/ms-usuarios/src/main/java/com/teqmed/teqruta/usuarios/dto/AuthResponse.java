@@ -5,6 +5,9 @@ public record AuthResponse(
         String nombre,
         String correo,
         String perfil,
+        String telefono,
+        String cargo,
+        String fotoPerfil,
         String token,
         boolean autenticado,
         String mensaje

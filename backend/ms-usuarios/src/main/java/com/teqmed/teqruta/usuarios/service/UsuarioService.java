@@ -1,8 +1,6 @@
 package com.teqmed.teqruta.usuarios.service;
 
-import com.teqmed.teqruta.usuarios.dto.AuthResponse;
-import com.teqmed.teqruta.usuarios.dto.LoginRequest;
-import com.teqmed.teqruta.usuarios.dto.UsuarioResumenDto;
+import com.teqmed.teqruta.usuarios.dto.*;
 import com.teqmed.teqruta.usuarios.model.Usuario;
 import com.teqmed.teqruta.usuarios.repository.UsuarioRepository;
 import org.springframework.http.HttpStatus;
@@ -12,13 +10,24 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class UsuarioService {
+
+    public static final Set<String> ROLES_OFICIALES = Set.of(
+            "Técnico",
+            "Jefe Técnico",
+            "Finanzas",
+            "Administrador"
+    );
+
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UsuarioRepository usuarioRepository;
 
@@ -29,6 +38,7 @@ public class UsuarioService {
     public AuthResponse autenticarORegistrar(LoginRequest request) {
         String correoNormalizado = request.correo().trim().toLowerCase();
         String hashIngresado = hashClave(request.clave());
+        String rolNormalizado = normalizarRol(request.perfil());
 
         Optional<Usuario> existente = usuarioRepository.findByCorreoIgnoreCase(correoNormalizado);
         Usuario usuario;
@@ -42,45 +52,163 @@ public class UsuarioService {
                         "Contraseña incorrecta para " + correoNormalizado
                 );
             }
-            // Permite actualizar nombre/perfil activo durante la sesión
-            usuario.setNombre(request.nombre().trim());
-            usuario.setPerfil(request.perfil().trim());
+            if (!request.nombre().isBlank()) {
+                usuario.setNombre(request.nombre().trim());
+            }
+            usuario.setPerfil(rolNormalizado);
             usuario = usuarioRepository.save(usuario);
-            mensaje = "Sesión autenticada correctamente en ms-usuarios";
+            mensaje = "Sesión autenticada correctamente en ms-usuarios (" + usuario.getPerfil() + ")";
         } else {
             usuario = usuarioRepository.save(new Usuario(
                     request.nombre().trim(),
                     correoNormalizado,
                     hashIngresado,
-                    request.perfil().trim()
+                    rolNormalizado
             ));
             mensaje = "Colaborador registrado y autenticado en ms-usuarios";
         }
 
-        String token = generarToken(usuario);
-        return new AuthResponse(
-                usuario.getId(),
-                usuario.getNombre(),
-                usuario.getCorreo(),
-                usuario.getPerfil(),
-                token,
+        return construirAuthResponse(usuario, mensaje);
+    }
+
+    public AuthResponse registrarUsuario(RegisterRequest request) {
+        String correoNormalizado = request.correo().trim().toLowerCase();
+        if (usuarioRepository.findByCorreoIgnoreCase(correoNormalizado).isPresent()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ya existe un colaborador registrado con el correo " + correoNormalizado
+            );
+        }
+
+        String rolNormalizado = normalizarRol(request.perfil());
+        Usuario nuevo = new Usuario(
+                request.nombre().trim(),
+                correoNormalizado,
+                hashClave(request.clave()),
+                rolNormalizado,
+                request.telefono(),
+                request.cargo()
+        );
+        Usuario guardado = usuarioRepository.save(nuevo);
+        return construirAuthResponse(guardado, "Cuenta creada exitosamente en ms-usuarios (" + rolNormalizado + ")");
+    }
+
+    public RecoverResponse solicitarRecuperacion(String correo) {
+        String correoNormalizado = correo.trim().toLowerCase();
+        Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correoNormalizado)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No existe una cuenta registrada con el correo " + correoNormalizado
+                ));
+
+        String codigo = String.format("%06d", RANDOM.nextInt(1_000_000));
+        usuario.setCodigoRecuperacion(codigo);
+        usuarioRepository.save(usuario);
+
+        return new RecoverResponse(
                 true,
-                mensaje
+                codigo,
+                "Código de verificación generado para " + correoNormalizado
+        );
+    }
+
+    public RecoverResponse confirmarRecuperacion(RecoverConfirmRequest request) {
+        String correoNormalizado = request.correo().trim().toLowerCase();
+        Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correoNormalizado)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No existe una cuenta registrada con el correo " + correoNormalizado
+                ));
+
+        String codigoGuardado = usuario.getCodigoRecuperacion();
+        if (codigoGuardado == null || !codigoGuardado.equals(request.codigo().trim())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Código de verificación inválido o expirado"
+            );
+        }
+
+        usuario.setClaveHash(hashClave(request.nuevaClave()));
+        usuario.setCodigoRecuperacion(null);
+        usuarioRepository.save(usuario);
+
+        return new RecoverResponse(
+                true,
+                null,
+                "Contraseña restablecida correctamente para " + correoNormalizado
         );
     }
 
     public List<UsuarioResumenDto> listarUsuarios() {
         return usuarioRepository.findAll().stream()
-                .map(u -> new UsuarioResumenDto(u.getId(), u.getNombre(), u.getCorreo(), u.getPerfil(), u.isActivo()))
+                .map(this::aResumenDto)
                 .toList();
+    }
+
+    public UsuarioResumenDto actualizarDatosUsuario(Long id, UpdatePerfilRequest request) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+
+        usuario.setNombre(request.nombre().trim());
+        if (request.telefono() != null) {
+            usuario.setTelefono(request.telefono().trim());
+        }
+        if (request.cargo() != null) {
+            usuario.setCargo(request.cargo().trim());
+        }
+        if (request.perfil() != null && !request.perfil().isBlank()) {
+            usuario.setPerfil(normalizarRol(request.perfil()));
+        }
+        if (request.fotoPerfil() != null) {
+            usuario.setFotoPerfil(request.fotoPerfil().trim());
+        }
+        if (request.nuevaClave() != null && !request.nuevaClave().isBlank()) {
+            if (request.nuevaClave().length() < 6) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "La nueva contraseña debe tener al menos 6 caracteres"
+                );
+            }
+            usuario.setClaveHash(hashClave(request.nuevaClave()));
+        }
+
+        return aResumenDto(usuarioRepository.save(usuario));
     }
 
     public UsuarioResumenDto actualizarPerfil(Long id, String nuevoPerfil) {
         Usuario usuario = usuarioRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
-        usuario.setPerfil(nuevoPerfil.trim());
-        Usuario guardado = usuarioRepository.save(usuario);
-        return new UsuarioResumenDto(guardado.getId(), guardado.getNombre(), guardado.getCorreo(), guardado.getPerfil(), guardado.isActivo());
+        usuario.setPerfil(normalizarRol(nuevoPerfil));
+        return aResumenDto(usuarioRepository.save(usuario));
+    }
+
+    public void eliminarUsuario(Long id) {
+        if (usuarioRepository.count() <= 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Debe existir al menos un usuario activo en el sistema"
+            );
+        }
+        if (!usuarioRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+        }
+        usuarioRepository.deleteById(id);
+    }
+
+    public static String normalizarRol(String perfil) {
+        if (perfil == null || perfil.isBlank()) return "Técnico";
+        String limpio = perfil.trim();
+        if (ROLES_OFICIALES.contains(limpio)) return limpio;
+        return switch (limpio.toLowerCase()) {
+            case "tecnico", "técnico" -> "Técnico";
+            case "jefe", "jefe tecnico", "jefe técnico" -> "Jefe Técnico";
+            case "finanzas", "contabilidad" -> "Finanzas";
+            case "admin", "administrador", "admin / finanzas" -> "Administrador";
+            default -> throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Rol no válido. Roles permitidos: Técnico, Jefe Técnico, Finanzas, Administrador"
+            );
+        };
     }
 
     public static String hashClave(String clavePlana) {
@@ -91,6 +219,35 @@ public class UsuarioService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 no disponible", e);
         }
+    }
+
+    private AuthResponse construirAuthResponse(Usuario usuario, String mensaje) {
+        String token = generarToken(usuario);
+        return new AuthResponse(
+                usuario.getId(),
+                usuario.getNombre(),
+                usuario.getCorreo(),
+                usuario.getPerfil(),
+                usuario.getTelefono(),
+                usuario.getCargo(),
+                usuario.getFotoPerfil(),
+                token,
+                true,
+                mensaje
+        );
+    }
+
+    private UsuarioResumenDto aResumenDto(Usuario u) {
+        return new UsuarioResumenDto(
+                u.getId(),
+                u.getNombre(),
+                u.getCorreo(),
+                u.getPerfil(),
+                u.getTelefono(),
+                u.getCargo(),
+                u.getFotoPerfil(),
+                u.isActivo()
+        );
     }
 
     private String generarToken(Usuario usuario) {

@@ -5,5 +5,8 @@ public record UsuarioResumenDto(
         String nombre,
         String correo,
         String perfil,
+        String telefono,
+        String cargo,
+        String fotoPerfil,
         boolean activo
 ) {}
