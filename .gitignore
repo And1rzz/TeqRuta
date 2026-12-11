@@ -17,14 +17,18 @@ app/build/
 .externalNativeBuild
 .cxx
 
-# Signing secrets (never commit keystores or passwords)
-keystore.properties
-*.jks
+# Entrega académica EFT DSY1105 (IE 3.3.1): la pauta exige incluir .jks, configuración y APK firmado en el repo.
+# En producción real estos archivos deben excluirse de Git y manejarse como secretos CI/CD.
 *.keystore
+!teqruta-release.jks
+!keystore.properties
+!release/TeqRuta-v2.0-signed.apk
 
-# Spring Boot backend build outputs & logs
+# Spring Boot backend build outputs, runtime H2 data & logs
 backend/*/target/
 backend/logs/
+backend/data/
+data/
 backend/*.log
 *.h2.db
 *.mv.db

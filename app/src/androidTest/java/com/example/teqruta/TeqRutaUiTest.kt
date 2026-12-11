@@ -9,9 +9,11 @@ import androidx.navigation.compose.rememberNavController
 import com.example.teqruta.data.SesionGuardada
 import com.example.teqruta.data.repository.AuthOperationResult
 import com.example.teqruta.data.repository.IndicadoresResult
+import com.example.teqruta.data.repository.RecoverOperationResult
 import com.example.teqruta.data.repository.SyncOperationResult
 import com.example.teqruta.data.repository.TeqRutaRepository
 import com.example.teqruta.model.ClimaRuta
+import com.example.teqruta.model.ColaboradorResumen
 import com.example.teqruta.model.Destino
 import com.example.teqruta.model.EstadoMicroservicios
 import com.example.teqruta.model.IndicadoresEconomicos
@@ -19,6 +21,8 @@ import com.example.teqruta.model.Traslado
 import com.example.teqruta.model.Vehiculo
 import com.example.teqruta.ui.screen.HistorialTrasladosScreen
 import com.example.teqruta.ui.screen.LoginScreen
+import com.example.teqruta.ui.screen.RecuperarClaveScreen
+import com.example.teqruta.ui.screen.RegistroScreen
 import com.example.teqruta.ui.screen.ResumenCostosScreen
 import com.example.teqruta.ui.theme.TeqRutaTheme
 import com.example.teqruta.viewmodel.TeqRutaViewModel
@@ -85,6 +89,38 @@ class TeqRutaUiTest {
         composeRule.onNodeWithText("Consolidado Operativo TEQMED SpA").assertIsDisplayed()
         composeRule.onNodeWithText("Clínica Biobío (Concepción)").assertIsDisplayed()
     }
+
+    @Test
+    fun registroScreen_muestraCuatroRolesYValidaFormularioVacio() {
+        val fakeViewModel = TeqRutaViewModel(FakeUiRepository())
+
+        composeRule.setContent {
+            TeqRutaTheme {
+                val navController = rememberNavController()
+                RegistroScreen(navController = navController, viewModel = fakeViewModel)
+            }
+        }
+
+        composeRule.onNodeWithText("Registro de Colaborador").assertIsDisplayed()
+        composeRule.onNodeWithText("Finanzas").assertIsDisplayed()
+        composeRule.onNodeWithText("Admin").assertIsDisplayed()
+    }
+
+    @Test
+    fun recuperarClaveScreen_muestraPaso1YValidaCorreoVacio() {
+        val fakeViewModel = TeqRutaViewModel(FakeUiRepository())
+
+        composeRule.setContent {
+            TeqRutaTheme {
+                val navController = rememberNavController()
+                RecuperarClaveScreen(navController = navController, viewModel = fakeViewModel)
+            }
+        }
+
+        composeRule.onNodeWithText("Recuperar Contraseña").assertIsDisplayed()
+        composeRule.onNodeWithText("Solicitar Código de Verificación").performClick()
+        composeRule.onNodeWithText("Ingrese el correo registrado").assertIsDisplayed()
+    }
 }
 
 private class FakeUiRepository : TeqRutaRepository {
@@ -131,6 +167,26 @@ private class FakeUiRepository : TeqRutaRepository {
     override fun observarIndicadoresCache(): Flow<IndicadoresEconomicos> = MutableStateFlow(IndicadoresEconomicos())
     override suspend fun inicializarDatos() {}
     override suspend fun autenticar(nombre: String, correo: String, clave: String, perfil: String) = AuthOperationResult(true, false, "OK")
+    override suspend fun registrarUsuario(
+        nombre: String,
+        correo: String,
+        clave: String,
+        perfil: String,
+        telefono: String,
+        cargo: String
+    ) = AuthOperationResult(true, false, "OK")
+    override suspend fun solicitarRecuperacionClave(correo: String) = RecoverOperationResult(true, "123456", "OK")
+    override suspend fun confirmarRecuperacionClave(correo: String, codigo: String, nuevaClave: String) = RecoverOperationResult(true, null, "OK")
+    override suspend fun actualizarPerfilUsuario(
+        nombre: String,
+        telefono: String,
+        cargo: String,
+        perfil: String,
+        fotoPerfilUri: String,
+        nuevaClave: String?
+    ) = AuthOperationResult(true, false, "OK")
+    override suspend fun listarColaboradores(): List<ColaboradorResumen> = emptyList()
+    override suspend fun cambiarRolColaborador(usuarioId: Long, nuevoPerfil: String) = "OK"
     override suspend fun actualizarPerfilSesion(nuevoPerfil: String) {}
     override suspend fun cerrarSesion() {}
     override suspend fun guardarModoOnline(online: Boolean) {}

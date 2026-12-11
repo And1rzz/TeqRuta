@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    jacoco
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -125,4 +126,51 @@ dependencies {
 // Obligatorio para ejecutar Kotest y JUnit 5 (Guía 15 DSY1105)
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    extensions.configure(JacocoTaskExtension::class.java) {
+        isIncludeNoLocationClasses = true
+        excludes = listOf("jdk.internal.*")
+    }
+}
+
+// Reporte de cobertura JaCoCo sobre la lógica de negocio (IE 3.2.1 EFT: >= 80%)
+tasks.register<JacocoReport>("jacocoTestReport") {
+    dependsOn("testDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+
+    val logicIncludes = listOf(
+        "com/example/teqruta/model/**",
+        "com/example/teqruta/viewmodel/**",
+        "com/example/teqruta/data/repository/**"
+    )
+    val logicExcludes = listOf(
+        "**/R.class",
+        "**/R$*.class",
+        "**/BuildConfig.*",
+        "**/Manifest*.*",
+        "**/*Test*.*",
+        "**/*Companion*.*",
+        "**/TeqRutaViewModel\$Companion*.*"
+    )
+
+    val kotlinClasses = fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")) {
+        include(logicIncludes)
+        exclude(logicExcludes)
+    }
+    val tmpKotlinClasses = fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+        include(logicIncludes)
+        exclude(logicExcludes)
+    }
+    classDirectories.setFrom(files(kotlinClasses, tmpKotlinClasses))
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include(
+                "jacoco/testDebugUnitTest.exec",
+                "outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"
+            )
+        }
+    )
 }
