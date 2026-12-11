@@ -177,12 +177,16 @@ TeqRuta/
 ---
 
 ## 8. Evidencia de Desarrollo y Control de Versiones
+- **Repositorio público en GitHub:** https://github.com/And1rzz/TeqRuta
+
 El desarrollo progresivo quedó registrado en commits atómicos y verificables en la rama `main`:
 - `8a53b22` — Estado inicial del proyecto TeqRuta (base EP4).
 - `36ab6bb` — Implementación de los 3 microservicios Spring Boot (`ms-usuarios`, `ms-catalogo`, `ms-traslados`) con JPA, Swagger y tests JUnit 5.
 - `d91bf4a` — Arquitectura MVVM + Room + DataStore + Retrofit, Material 3, APIs externas, sincronización Spring Boot, tests unitarios y firma Release.
 - `c2ea55c` — Optimización de timeouts de red para APIs externas.
 - `8693037` / `902fb91` — Alineación integral a Guías 7–15 DSY1105 (`WindowSizeClass` 3 tamaños, `NavigationEvent`, `ModalNavigationDrawer`, `ImagenInteligente`, Kotest + MockK + Compose UI Tests).
-- *(Commit final EFT)* — 4 roles diferenciados con POO (`RolTeqmed`, `VehiculoFlota`), pantallas y endpoints de Registro, Recuperación de clave y Perfil, manejo específico de excepciones, cobertura JaCoCo 92.2% y paquete Release firmado.
+- `923489a` — Microservicio `ms-usuarios`: 4 roles, registro (`201`/`409`), recuperación de contraseña en 2 pasos y modificación de perfil (`PUT`/`PATCH`/`DELETE`).
+- `5118748` — App Android: POO (`VehiculoFlota` y `RolTeqmed`), excepciones específicas (`TeqRutaException`), 4 roles diferenciados y pantallas de Registro, Recuperación y Perfil.
+- `dc8b334` — Cobertura JaCoCo (**92.2%**), 34 pruebas unitarias Android, APK firmado verificado (`release/TeqRuta-v2.0-signed.apk`) y documentación EFT.
 
 Consultar historial completo con: `git log --stat`
