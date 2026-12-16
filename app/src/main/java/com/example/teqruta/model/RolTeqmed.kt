@@ -69,7 +69,9 @@ sealed class RolTeqmed(
     }
 
     companion object {
-        val todos: List<RolTeqmed> = listOf(Tecnico, JefeTecnico, Finanzas, Administrador)
+        // Getter dinámico para evitar inicialización circular entre la sealed class y sus data objects
+        val todos: List<RolTeqmed>
+            get() = listOf(Tecnico, JefeTecnico, Finanzas, Administrador)
 
         fun desdeNombre(nombre: String): RolTeqmed {
             return when (nombre.trim().lowercase()) {
